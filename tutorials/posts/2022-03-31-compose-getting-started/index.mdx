@@ -7,7 +7,7 @@ image: ./img/cover.jpg
 image_alt: "The Docker logo with an arrow to the Kubernetes logo"
 ---
 
-Okteto deploys an application defined in a [Docker Compose](/docs/reference/docker-compose/) file to Kubernetes, without writing any Kubernetes manifests. You keep your `docker-compose.yml`, and Okteto builds, deploys, and tests the application in your cluster, where you can also develop each service with hot reload. This tutorial uses a voting application, written in Python with Redis, that is already set up this way. To do the same with your own Docker Compose application, we recommend using an AI agent with the [Okteto agent skills](/docs/agentic/).
+Okteto deploys an application defined in a [Docker Compose](/docs/reference/docker-compose/) file to Kubernetes, without writing any Kubernetes manifests. You keep your `docker-compose.yml`, and Okteto builds, deploys, and tests the application in your cluster, where you can also develop each service with hot reload. This tutorial uses a voting application, written in Python with Redis, that is already set up this way. To do the same with your own Docker Compose application, we recommend using a coding agent with the [Okteto skills](/docs/agentic/).
 
 ## Prerequisites
 
@@ -34,7 +34,7 @@ services:
       - 8080:8080
 
   redis:
-    image: redis:8.10.3-trixie
+    image: redis:8.12.0-trixie
     ports:
       - 6379
     volumes:
@@ -61,21 +61,23 @@ FROM python:3.15.2-trixie AS dev
 
 WORKDIR /usr/src/app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install -r requirements.txt
 COPY . .
 
 FROM python:3.15.2-slim-trixie AS prod
 
 WORKDIR /usr/src/app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install -r requirements.txt
 COPY app.py .
 COPY static static
 COPY templates templates
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8080"]
 ```
 
-- `dev` is the development image. It contains Python, the dependencies in `requirements.txt`, and the source code. `requirements.txt` is copied and installed before the source code, so a change to `app.py` doesn't reinstall the dependencies.
+- `dev` is the development image. It contains Python, the dependencies in `requirements.txt`, and the source code. `requirements.txt` is copied and installed before the source code, so a change to `app.py` doesn't reinstall the dependencies. The cache mount keeps the `pip` cache in the Okteto Build Service, which reuses it between builds.
 - `prod` is the application image. It contains the slim Python runtime, the dependencies in `requirements.txt`, `app.py`, and the static files and templates that the application serves.
 
 ## The Okteto Manifest
@@ -182,7 +184,7 @@ okteto test
  i  Images were already built. To rebuild your images run 'okteto build'
  i  Executing test container 'unit'
  i  Running 'pip install -r vote/requirements-test.txt'
-Successfully installed Pygments-2.21.0 httpcore2-2.16.2 httpx2-2.16.2 iniconfig-2.3.1 packaging-26.3 pluggy-1.7.0 pytest-9.2.0 truststore-0.10.5
+Successfully installed Pygments-2.21.0 httpcore2-2.17.0 httpx2-2.17.0 iniconfig-2.3.1 packaging-26.4 pluggy-1.7.0 pytest-9.2.0 truststore-0.10.5
  ✓  Command 'pip install -r vote/requirements-test.txt' successfully executed
  i  Running 'pytest vote --junitxml=report.xml'
 ============================= test session starts ==============================
@@ -194,18 +196,18 @@ collected 2 items
 vote/test_app.py ..                                                      [100%]
 
 ------------------ generated xml file: /okteto/src/report.xml ------------------
-============================== 2 passed in 0.36s ===============================
+============================== 2 passed in 0.39s ===============================
  ✓  Command 'pytest vote --junitxml=report.xml' successfully executed
  ✓  Test container 'unit' passed
 ```
 
 The JUnit report is now in `report.xml`, at the root of the repository on your machine.
 
-Running `okteto deploy` and `okteto test` after each change is usually fast enough, especially when an AI agent writes and tests the code autonomously. With the [Okteto agent skills](/docs/agentic/), the agent runs this loop in its own Namespace and reports back the tests it ran, the endpoints of the application, and a link to that Namespace.
+Running `okteto deploy` and `okteto test` after each change is usually fast enough, especially when a coding agent writes and tests the code autonomously. With the [Okteto skills](/docs/agentic/), the agent runs this loop in its own Namespace and reports back the tests it ran, the endpoints of the application, and a link to that Namespace.
 
 ## Developing a Service
 
-If you use AI agents, the Development Container is optional: agents work well with the `okteto deploy` and `okteto test` cycle, and don't need one. To get hot reload on every change, configure a Development Container in your Okteto Manifest and run `okteto up`. While `okteto up` is running, an AI agent with the [Okteto agent skills](/docs/agentic/) skips the build and deploy cycle: your changes already reach the Development Container through File Sync, so the agent waits for you to tell it what to run next.
+If you use coding agents, the Development Container is optional: agents work well with the `okteto deploy` and `okteto test` cycle, and don't need one. To get hot reload on every change, configure a Development Container in your Okteto Manifest and run `okteto up`. While `okteto up` is running, a coding agent with the [Okteto skills](/docs/agentic/) skips the build and deploy cycle: your changes already reach the Development Container through File Sync, so the agent waits for you to tell it what to run next.
 
 The `dev` section of the Okteto Manifest defines the [Development Container](/docs/reference/okteto-manifest/#dev) of the `vote` service:
 
@@ -293,7 +295,7 @@ okteto destroy --volumes
 
 ### How do I make builds, deploys, and `okteto up` faster?
 
-Upload only the files that each command needs: the context upload is key to performance. An AI agent with the [Okteto agent skills](/docs/agentic/) configures what each command uploads for your application and measures how much faster your builds, deploys, and `okteto up` get. [Optimize Your Application Environment](/tutorials/optimize-your-application-environment/) covers these and other optimizations.
+Upload only the files that each command needs: the context upload is key to performance. A coding agent with the [Okteto skills](/docs/agentic/) configures what each command uploads for your application and measures how much faster your builds, deploys, and `okteto up` get. [Optimize Your Application Environment](/tutorials/optimize-your-application-environment/) covers these and other optimizations.
 
 ### What if my services live in several repositories?
 
