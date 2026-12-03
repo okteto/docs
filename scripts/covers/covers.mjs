@@ -906,6 +906,17 @@ const covers = [
     })(),
   },
   {
+    out: tutorial('2026-12-03-pause-cloud-resources'),
+    alt: 'A sleeping Namespace runs a Job that stops its virtual machine and its database in the cloud',
+    svg: row([
+      group('Namespace', [item('moon')], { dashed: true, color: C.teal }),
+      'arrow',
+      tile('terminal', 'Job', { color: C.teal }),
+      'arrow',
+      group('Cloud', [item('server', { color: C.amber }), item('database', { color: C.amber })], { color: C.amber }),
+    ]),
+  },
+  {
     out: tutorial('2026-11-13-cloud-infrastructure'),
     alt: 'A Namespace, Terraform, and the S3 bucket that Terraform creates for it',
     svg: row([group('Namespace', pods(3), { dashed: true, color: C.teal }), 'arrow', mark('terraform', { size: 120 }), 'arrow', group('S3 bucket', [item('bucket', { color: C.amber, size: 84 })], { color: C.amber, minWidth: 230 })]),
