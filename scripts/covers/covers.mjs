@@ -906,7 +906,7 @@ const covers = [
     })(),
   },
   {
-    out: tutorial('2026-12-03-pause-cloud-resources'),
+    out: tutorial('2026-12-03-sleep-wake-hooks'),
     alt: 'A sleeping Namespace runs a Job that stops its virtual machine and its database in the cloud',
     svg: row([
       group('Namespace', [item('moon')], { dashed: true, color: C.teal }),
