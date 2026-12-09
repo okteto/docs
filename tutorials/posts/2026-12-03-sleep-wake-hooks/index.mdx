@@ -17,13 +17,14 @@ A hook is a CronJob of the Namespace with one of these annotations:
 
 | Annotation | When Okteto creates a Job from the CronJob |
 | --- | --- |
-| `dev.okteto.com/sleep-hook: "true"` | When the Namespace goes to sleep, before anything is scaled down |
+| `dev.okteto.com/sleep-hook: "true"` | When the Namespace goes to sleep |
 | `dev.okteto.com/wake-hook: "true"` | When the Namespace wakes up, after its Deployments and StatefulSets are scaled up |
 
 The CronJob is suspended, so it never runs on its schedule: it's only the template of the Job. Okteto creates the Job from the CronJob's `jobTemplate`, the same way `kubectl create job --from=cronjob/<name>` does, so the Job runs any image and command you choose, with its own service account, retries, and logs.
 
 The hooks run whether you put the Namespace to sleep or the [Garbage Collector](/docs/admin/cleanup/) does. A few more rules:
 
+- Okteto creates the Job of a sleep hook before it scales anything down, but it doesn't wait for the Job to finish. The Job usually starts once the Deployments and StatefulSets of the Namespace are scaled down, so it must not depend on them.
 - Okteto doesn't delete the Job of a sleep hook when the Namespace goes to sleep, so it runs until it finishes.
 - Every run creates a Job with a new name, such as `<cronjob>-sleep-x7k2p`, labeled `dev.okteto.com/hook=sleep` or `dev.okteto.com/hook=wake`, and deletes the finished Jobs of the previous runs of the same hook. The logs of the last run stay available.
 - If Okteto can't create the Job, it logs the error, and the Namespace goes to sleep or wakes up anyway.
