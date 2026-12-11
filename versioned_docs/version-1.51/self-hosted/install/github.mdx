@@ -1,0 +1,155 @@
+---
+title: GitHub Integration
+description: Configure a GitHub App so your developers can access private GitHub repositories from Okteto.
+sidebar_label: GitHub Integration
+id: github-integration
+---
+
+import Image from "@theme/Image";
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+import TiersList from "@theme/TiersList";
+
+The GitHub integration uses a GitHub App to give your developers access to private GitHub repositories. With it:
+
+- Your users select a repository from a list, instead of typing the full repository URL.
+- Everyone in your cluster gets read-only access to private repositories.
+- You control access to Okteto and to the repositories for the whole organization, or per repository.
+- Pipelines use an app-scoped token instead of a shared SSH key.
+
+## Configuration Steps
+
+Setting up the GitHub integration takes steps in GitHub and in your Okteto instance. In GitHub:
+
+1. [Create the GitHub App](#creating-the-github-app)
+1. [Generate a private key for the GitHub App](#generating-a-private-key-for-the-github-app)
+
+In your Okteto instance:
+
+1. [Add the GitHub App configuration to Okteto](#adding-the-github-app-configuration-to-okteto)
+1. [Verify your installation](#verifying-your-installation)
+
+Once you complete these steps, your Okteto instance authenticates with the GitHub App when it clones repositories in Okteto pipelines.
+
+### Creating the GitHub App
+
+1. In the upper-right corner of any page in GitHub, select your `profile icon > Organizations`.
+1. Click the `settings` of the organization where you want to create the app.
+1. In the left navigation, select `Developer settings > GitHub Apps`.
+1. Select `New GitHub App`.
+1. Fill in the following fields:
+   - `GitHub App Name:` a name for your app (for example, `okteto-$YOUR_GITHUB_ORGANIZATION`)
+   - `Homepage URL:` https://okteto.$SUBDOMAIN
+   - `Callback URL:` https://okteto.$SUBDOMAIN/auth/callback?origin=github (required if you use GitHub as your authentication provider)
+1. Uncheck the `Expire user authorization tokens` option.
+1. Check the `Request user authorization (OAuth) during installation` option.
+1. In the `Post Installation` section, check the `Redirect on update` option.
+1. In the `Webhook` section, uncheck the `Active` option.
+1. In the `Repository permissions` section, set the `Contents` permission to `Read-only`.
+1. In the `Organization permissions` section, set the `Members` permission to `Read-only`.
+1. In the `Account permissions` section, set the `Email addresses` permission to `Read-only`.
+1. In the `Where can this GitHub App be installed?` section, select the `Any account` option. This lets your users install the app in their own GitHub accounts and deploy their personal repositories in your Okteto instance.
+1. Click the `Create GitHub App` button.
+1. On the next screen, copy the `App Id` and `Client Id` values. You add them to your Okteto configuration in [Adding the GitHub App Configuration to Okteto](#adding-the-github-app-configuration-to-okteto).
+
+GitHub's developer guide covers [creating a GitHub App](https://docs.github.com/en/developers/apps/building-github-apps/creating-a-github-app) in more detail.
+
+### Generating a Private Key for the GitHub App
+
+After you create the GitHub App, generate a client secret and a private key to authenticate to it:
+
+1. In the upper-right corner of any page in GitHub, select your `profile icon > Organizations`.
+1. Click the `settings` of the organization where you created the app.
+1. In the left navigation, select `Developer settings > GitHub Apps`.
+1. Select the GitHub App.
+1. In the `Client secrets` section, click the `Generate a new client secret` button. Copy the value and save it somewhere safe: GitHub doesn't display it again. You add it to your Okteto configuration in [Adding the GitHub App Configuration to Okteto](#adding-the-github-app-configuration-to-okteto).
+1. In the `Private keys` section, at the bottom of the page, click the `Generate a private key` button. A file with the private key is saved to your computer.
+
+### Adding the GitHub App Configuration to Okteto
+
+Add the values you generated in GitHub to your Helm configuration file:
+
+```yaml
+github:
+  enabled: true
+  appId: "${YOUR_APP_ID}"
+  clientId: ${YOUR_CLIENT_ID}
+  clientSecret: ${YOUR_CLIENT_SECRET}
+  installationUrl: https://github.com/apps/${YOUR_GITHUB_APP_NAME}/installations/new
+  appPrivateKey: |
+    -----BEGIN RSA PRIVATE KEY-----
+    ......
+    .....
+    -----END RSA PRIVATE KEY-----
+```
+
+> You can also store the `clientSecret` and the `appPrivateKey` in a [secret](self-hosted/helm-configuration.mdx#store-sensitive-configuration-values-using-a-secret).
+
+- `appId`, `clientId`, and `clientSecret` are the values of the GitHub App you created.
+- `appPrivateKey` is the private key you generated.
+
+> If you use GitHub as your [authentication provider](self-hosted/install/auth/github.mdx), you can also use your GitHub App's `appId` and `clientId` values in the `auth.github` section of your Helm configuration file.
+
+After you update your Helm configuration file, run the following command to reconfigure your Okteto instance:
+
+```bash
+helm upgrade okteto okteto/okteto -f config.yaml --namespace=okteto
+```
+
+For a new installation, run the following command instead:
+
+```bash
+helm install okteto okteto/okteto -f config.yaml --namespace=okteto
+```
+
+### Verifying Your Installation
+
+If the installation succeeded, the **Deploy Dev Environment** dialog shows a **GitHub** tab.
+
+<p align="center">
+  <Image
+    src={require("@site/static/img/verify-installation+1.46.jpg").default}
+    alt="The Deploy Dev Environment dialog with the GitHub tab selected and a list of repositories"
+    width="650"
+  />
+</p>
+
+When you select it, you see the repositories that your GitHub App can access. [Deploy from the Okteto UI](application-environments/deploy.mdx#deploying-from-the-okteto-ui) explains how to deploy a repository, and [Integrations](user-settings/integrations.mdx) how each user connects their GitHub account.
+
+## Git Credential Helper
+
+The Okteto Git credential helper gives Git the credentials for private GitHub repositories when the commands of your Okteto Manifest run in the cluster: in Okteto pipelines, and with [Remote Execution](reference/remote-execution.mdx). Each time Git clones or fetches a repository from `github.com` over HTTPS, it asks Okteto for a token, and Okteto creates one with the GitHub App that can only read that repository. These tokens aren't stored in your Namespaces, and Okteto no longer puts GitHub tokens in clone URLs. This covers the repository you deploy, its submodules, and any repository your commands clone.
+
+Git gets a token when the user who runs the deploy has [connected their GitHub account](user-settings/integrations.mdx), and that account can access an installation of the GitHub App that covers the repository:
+
+- On an installation in a GitHub organization, the user gets a token for every repository the installation covers.
+- On an installation in a personal GitHub account, the user only gets a token for the repositories they can read in GitHub.
+- [Admin access tokens](admin/admin-access-tokens.mdx) get a token for every repository the GitHub App covers.
+
+The helper only works with repositories on `github.com`. Clones over SSH don't use it.
+
+### Enabling the Git Credential Helper
+
+The Git credential helper is disabled by default. It needs the GitHub integration, set up as [Configuration Steps](#configuration-steps) describes, and Okteto CLI 3.26.0 or later. Okteto pipelines use the Okteto CLI version that comes with the Okteto chart, and Remote Execution uses the version on the machine that runs `okteto deploy`, `okteto destroy`, or `okteto test`.
+
+Before you enable it, check the [changes to existing pipelines](#changes-to-existing-pipelines). Then set `gitCredentialHelper.enabled` in your Helm configuration file:
+
+```yaml
+gitCredentialHelper:
+  enabled: true
+```
+
+Run the following command to apply it:
+
+```bash
+helm upgrade okteto okteto/okteto -f config.yaml --namespace=okteto
+```
+
+### Changes to Existing Pipelines
+
+Nothing changes while `gitCredentialHelper.enabled` is `false`. When you enable it:
+
+- **No token in the clone URL**: The commands of your Okteto Manifest no longer find a GitHub token in the remote URL of the cloned repository or in the `GITHUB_REPOSITORY` variable. That token had every permission of the GitHub App, and the helper's tokens can only read one repository, so commands that called the GitHub API with it stop working.
+- **Private submodules on personal installations**: On an installation of the GitHub App in a personal GitHub account, a deploy fails when the user who runs it can't read one of its private submodules in GitHub.
+- **Other credential helpers**: The Okteto Git credential helper replaces any other Git credential helper for `github.com` in the image where your commands run.
+- **Users of the old GitHub integration**: Users whose GitHub account is still linked to Okteto through the old GitHub OAuth integration no longer clone private repositories with their OAuth token. They must connect their GitHub account again with **Connect** or **Configure** in [**Settings > Integrations**](user-settings/integrations.mdx). Until they do, their clones of private repositories over HTTPS fail, and the logs tell them to connect it again.

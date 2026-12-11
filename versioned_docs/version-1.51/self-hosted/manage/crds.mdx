@@ -1,0 +1,401 @@
+---
+title: Custom Resource Definitions
+description: Manage private registries, catalog items, Cloud Credentials, Okta user de-provisioning, and SSH known hosts with the Custom Resource Definitions (CRDs) that Okteto installs.
+sidebar_label: Custom Resource Definitions (CRDs)
+id: custom-resource-definitions
+---
+
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
+Okteto installs several Custom Resource Definitions (CRDs) in your cluster. They mainly store the different types of information Okteto needs to work. To list them, look at the `crds` folder in the templates of the [Okteto Helm Chart](https://artifacthub.io/packages/helm/okteto/okteto), or run:
+
+```bash
+kubectl get crd | grep okteto.com
+```
+
+Okteto needs these CRDs to work properly. By default, Okteto installs them, but you can install them yourself instead: the [`crds` setting](self-hosted/helm-configuration.mdx#crds) tells Okteto whether to install them.
+
+## Private Registries
+
+You can manage private registry configurations from the [Admin Dashboard](admin/registry-credentials/index.mdx) or with one of the CRDs that Okteto installs: `registries.admin.okteto.com`. Use the CRD when, for example, you have your own mechanism to provision credentials or secrets in your cluster.
+
+You can configure three types of registries: static credentials, AWS IAM User, and AWS IAM Role.
+
+### Static Credentials
+
+To configure a private registry with static credentials, first create an [Opaque Kubernetes secret](https://kubernetes.io/docs/concepts/configuration/secret/#creating-a-secret) with the username and password to access the registry.
+
+Then create a resource of kind `Registry` with `apiVersion: admin.okteto.com/v1`, one of the CRDs that Okteto installs, that references the secret. Name the resource after the registry's hostname (for example, `index.docker.io`).
+For example, to add a configuration for Docker's registry, create a resource like this:
+
+:::note
+`spec.static.port` is optional and only available for static registries. Set it only if the registry listens on a port other than the default HTTP(S) ports, 80 and 443.
+:::
+
+```yaml
+apiVersion: admin.okteto.com/v1
+kind: Registry
+metadata:
+  name: index.docker.io # hostname of the registry to be configured
+  namespace: okteto
+spec:
+  static:
+    port: 5000 # optional
+    passwordSecretRef:
+      key: <field in referenced secret> # key of the secret which contains the password
+      name: <secret-name> # name of the secret where the password is stored
+    userSecretRef:
+      key: <field in referenced secret> # key of the secret which contains the username
+      name: <secret-name> # name of the secret where the username is stored
+```
+
+### AWS IAM User
+
+For AWS IAM User credentials (Access Key and Secret Access Key), the process is similar to configuring static credentials.
+First, create a secret with the Access Key and Secret Access Key values. Then create a resource like this one. Its name must be the hostname of the registry, ending with `.amazonaws.com` (for example, `111122223333.dkr.ecr.eu-central-1.amazonaws.com`):
+
+```yaml
+apiVersion: admin.okteto.com/v1
+kind: Registry
+metadata:
+  name: 111122223333.dkr.ecr.eu-central-1.amazonaws.com # hostname of the registry to be configured
+  namespace: okteto
+spec:
+  awsIamUser:
+    accessKeyIDSecretRef:
+      key: <field in referenced secret> # key of the secret which contains the access key
+      name: <secret-name> # name of the secret where the access key is stored
+    secretAccessKeySecretRef:
+      key: <field in referenced secret> # key of the secret which contains the access secret key
+      name: <secret-name> # name of the secret where the access secret is stored
+```
+
+[Using IAM user credentials](admin/registry-credentials/amazon-ecr.mdx#using-iam-user-credentials) explains how to obtain the values to use.
+
+### AWS IAM Role
+
+An AWS IAM Role doesn't need a secret, because it doesn't store sensitive information. Create a resource like this one, named after the registry's hostname, which must end with `.amazonaws.com` (for example, `111122223333.dkr.ecr.eu-central-1.amazonaws.com`):
+
+```yaml
+apiVersion: admin.okteto.com/v1
+kind: Registry
+metadata:
+  name: 111122223333.dkr.ecr.eu-central-1.amazonaws.com # hostname of the registry to be configured
+  namespace: okteto
+spec:
+  awsIamRole:
+    audience: okteto.example.com/us-east-2 # Audience used to exchange token to access the registry
+    roleARN: arn:aws:iam::112233445566:role/my-private-registry # ARN role with the permissions needed to access to the registry
+```
+
+[Using IAM roles via OpenID Connect (OIDC) federation](admin/registry-credentials/amazon-ecr.mdx#using-iam-roles-via-openid-connect-oidc-federation) explains how to obtain the values to use.
+
+## Catalog Items
+
+Catalog items are usually managed from the [Admin Dashboard](admin/catalog.mdx), but you can also manage them with one of the CRDs that Okteto installs: `catalogitems.git.okteto.com`.
+Use the CRD to add Catalog items with `kubectl` or to manage your Catalog with GitOps. It also gives your instance a default Catalog from the moment you install it.
+
+:::note
+Catalog items you add with CRDs appear in the Okteto UI with the **Read-only** tag, and you can't change them from the Admin Dashboard. To manage a Catalog item from the UI, create it there.
+:::
+
+To configure a catalog item, create a resource like this:
+
+- `metadata.name`: the name of the `CatalogItem` resource
+- `spec.branch`: the default branch for the catalog item (optional)
+- `spec.description`: the [description](admin/catalog.mdx#add-a-description) shown to developers when they choose what to deploy, up to 200 characters (optional)
+- `spec.manifestPath`: the path to the manifest file in the repository (optional)
+- `spec.name`: the display name in the Catalog UI list
+- `spec.repositoryUrl`: the repository URL
+- `spec.variables`: the variables suggested to the user at deployment time (optional). Each variable has these fields:
+  - `name`: the name of the variable
+  - `value`: its value (optional). For a variable with `options`, it's the default value, and it must be one of them
+  - `options`: the values that developers pick from when they deploy the catalog item, as in a [multi-value variable](admin/catalog.mdx#multi-value-variables) (optional). Set from 2 to 50 values, none of them empty or repeated
+  - `description`: the [description](admin/catalog.mdx#variable-descriptions) shown under the variable when developers deploy the catalog item, up to 120 characters (optional)
+
+Okteto shows each description as a single paragraph, so you can write it in several lines of YAML.
+
+A variable can also read its value from a Kubernetes Secret: see [Secret Variables](#secret-variables).
+
+```yaml title="my-catalog-item.yaml"
+apiVersion: git.okteto.com/v1
+kind: CatalogItem
+metadata:
+  name: my-catalog-item
+  namespace: okteto
+spec:
+  branch: ""
+  description: Movies app with a Helm chart, a MongoDB database, and sample data
+  manifestPath: ""
+  name: my-catalog-item
+  repositoryUrl: https://github.com/okteto/movies-with-helm
+  variables:
+    - name: VARIABLE_WITH_VALUE
+      value: my-value
+      description: Shown under the variable when deploying
+    - name: VARIABLE_WITHOUT_VALUE
+    - name: LOG_LEVEL
+      value: info
+      options:
+        - debug
+        - info
+        - warn
+```
+
+:::note
+If you set `crds.install` to `false` in your [Helm configuration](self-hosted/helm-configuration.mdx#crds), apply the `CatalogItem` CRD of your Okteto version every time you upgrade. With an older CRD, Kubernetes drops the fields that the CRD doesn't define, such as `description` or `options`, when Okteto saves a catalog item: the save succeeds, but those fields are lost.
+:::
+
+Run `kubectl apply -f my-catalog-item.yaml` to add the catalog item to the Okteto Catalog in your cluster.
+
+### Secret Variables
+
+A variable can read its value from a key of a Kubernetes Secret instead of setting a `value`. Set its `type` to `secret` and add a `secretKeyRef`:
+
+- `type`: `string` or `secret`. Defaults to `string`
+- `secretKeyRef.name`: the name of the Secret, in the `okteto` namespace
+- `secretKeyRef.key`: the key of the Secret that stores the value
+
+A secret variable can't have a `value`, and a string variable can't have a `secretKeyRef`.
+
+```yaml title="my-catalog-item.yaml"
+apiVersion: git.okteto.com/v1
+kind: CatalogItem
+metadata:
+  name: my-catalog-item
+  namespace: okteto
+spec:
+  name: my-catalog-item
+  repositoryUrl: https://github.com/okteto/movies-with-helm
+  variables:
+    - name: DB_HOST
+      value: postgres
+    - name: DB_PASSWORD
+      type: secret
+      secretKeyRef:
+        name: movies-db
+        key: password
+```
+
+Okteto only reads Secrets with the label `dev.okteto.com/catalog-secret: "true"`:
+
+```yaml title="movies-db-secret.yaml"
+apiVersion: v1
+kind: Secret
+metadata:
+  name: movies-db
+  namespace: okteto
+  labels:
+    dev.okteto.com/catalog-secret: "true"
+type: Opaque
+stringData:
+  password: <password>
+```
+
+Run `kubectl apply -f movies-db-secret.yaml -f my-catalog-item.yaml` to create both.
+
+:::note
+- Secret variables need the [`catalog.secretVariables.enabled`](self-hosted/helm-configuration.mdx#catalog) Helm setting. [Secret Variables](admin/catalog.mdx#secret-variables) explains how Okteto passes them to your deploys.
+- Kubernetes doesn't check the names of the variables. The name of a secret variable can only have letters, digits, and `_`, can't start with a digit, and can't start with `OKTETO_`. Otherwise, the deploy fails.
+- If you install the CRDs yourself ([`crds.install: false`](self-hosted/helm-configuration.mdx#crds)), update the `catalogitems.git.okteto.com` CRD to the one of your Okteto version. Older versions of the CRD don't support `type` or `secretKeyRef`.
+:::
+
+## Cloud Credentials
+
+Cloud Credentials are mainly managed from the [Admin Dashboard](admin/cloud-credentials/index.mdx), but you can also manage them with one of the CRDs that Okteto installs: `dynamicconfigs.admin.okteto.com`.
+Use the CRD to add Cloud Credentials with a `kubectl` command or to manage them with GitOps.
+
+:::note
+Credentials you add with CRDs are displayed in the UI, but you can't modify them from the UI. To manage credentials from the UI, create them there.
+:::
+
+For example, to add a configuration for a **GCP Cloud Credential**, create a resource like this:
+
+- `metadata.name`: `gcp-credentials-config`
+- `spec.audience`: the intended audience for the credential, typically a URL or a string that identifies the target service or application that uses the credential.
+- `spec.projectNumber`: the unique identifier for your Google Cloud project, a numeric value assigned to your project when you create it in the Google Cloud Console.
+- `spec.providerId`: the identifier for the identity provider that authenticates the credentials.
+- `spec.workloadIdentityPoolId`: the identifier for the Workload Identity Pool, the pool of identities that can authenticate the credentials.
+
+```yaml title="gcp-cloud-credential.yaml"
+apiVersion: admin.okteto.com/v1
+kind: DynamicConfig
+metadata:
+  name: gcp-credentials-config
+  namespace: okteto
+spec:
+  audience: <audience>
+  projectNumber: <project-number>
+  providerId: <provider-id>
+  workloadIdentityPoolId: <workload-identity-pool-id>
+```
+
+To add a configuration for **AWS Cloud Credentials**, create a resource like this:
+
+- `metadata.name`: `aws-credentials-config`
+- `spec.audience`: the intended audience for the credential, typically a URL or a string that identifies the target service or application that uses the credential.
+- `spec.region`: the AWS region where the credentials are used.
+- `spec.roleARN`: the Amazon Resource Name (ARN) of the IAM role to assume. It identifies the role used to authenticate the credentials.
+
+```yaml title="aws-cloud-credential.yaml"
+apiVersion: admin.okteto.com/v1
+kind: DynamicConfig
+metadata:
+  name: aws-credentials-config
+  namespace: okteto
+spec:
+  audience: <audience>
+  region: <region>
+  roleARN: <roleARN>
+```
+
+To add a configuration for **Azure Cloud Credentials**, create a resource like this:
+
+- `metadata.name`: `azure-credentials-config`
+- `spec.audience`: The audience of the federated token. Use `api://AzureADTokenExchange`, the audience of the federated credential of your App Registration. Never use an audience accepted by your Kubernetes API server.
+- `spec.tenantId`: The Directory (tenant) ID of your Microsoft Entra tenant.
+- `spec.clientId`: The Application (client) ID of the App Registration that trusts the Okteto service account.
+- `spec.authorityHost`: Optional. The Microsoft Entra authority host, only needed for sovereign clouds. Defaults to `https://login.microsoftonline.com/`.
+
+```yaml title="azure-cloud-credential.yaml"
+apiVersion: admin.okteto.com/v1
+kind: DynamicConfig
+metadata:
+  name: azure-credentials-config
+  namespace: okteto
+spec:
+  audience: api://AzureADTokenExchange
+  tenantId: <tenant-id>
+  clientId: <client-id>
+```
+
+Run `kubectl apply -f <your-cloud-credential>.yaml` to add the Cloud Credential to the cluster.
+
+:::note
+Each cloud provider's credential configuration must use a specific name: `gcp-credentials-config` for Google Cloud Platform, `aws-credentials-config` for Amazon Web Services, and `azure-credentials-config` for Microsoft Azure.
+Okteto allows one credential configuration per provider: you can define one each for GCP, AWS, and Azure.
+:::
+
+## Okta User De-provisioning
+
+You can manage Okta user de-provisioning from the [Admin Dashboard](admin/integrations.mdx#okta-user-deprovisioning) or with one of the CRDs that Okteto installs.
+With the CRD, Admins define de-provisioning policies declaratively, so users removed from Okta are also deactivated in Okteto automatically.
+
+### 1. Create the Event Hook Token in Okta
+
+Follow **Step 1** of [Okta User De-provisioning](admin/integrations.mdx#okta-user-deprovisioning) to configure the event hook in Okta. Then continue with [2. Create the Required Secret](#2-create-the-required-secret).
+
+### 2. Create the Required Secret
+
+Create an [Opaque Kubernetes secret](https://kubernetes.io/docs/concepts/configuration/secret/#creating-a-secret) with the configuration for Okta user de-provisioning. The secret has two keys:
+
+- `eventsEnabled`: a boolean (`true` or `false`, base64-encoded) that enables Okta user de-provisioning
+  - `true` → `dHJ1ZQ==`
+  - `false` → `ZmFsc2U=`
+- `eventsAuthSecret`: the webhook authorization secret you set when you configured the event hook in Okta
+
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: okta-deprovisioning-secret
+  namespace: okteto
+type: Opaque
+data:
+  eventsAuthSecret: <base64-encoded-webhook-secret>
+  eventsEnabled: <base64-encoded-true-or-false>
+```
+
+### 3. Create the CRD Configuration
+
+Define the Okta user de-provisioning resource, referencing the secret:
+
+```yaml
+apiVersion: admin.okteto.com/v1
+kind: DynamicConfig
+metadata:
+  name: okta-config
+  namespace: okteto
+secretRef: okta-deprovisioning-secret
+```
+`secretRef` is the name of the secret you created in [2. Create the Required Secret](#2-create-the-required-secret).
+
+### 4. Apply the Configuration
+
+Save the secret in `okta-deprovisioning-secret.yaml` and the `DynamicConfig` in `okta-deprovisioning-crd.yaml`, and apply them:
+
+```sh
+kubectl apply -f okta-deprovisioning-secret.yaml
+kubectl apply -f okta-deprovisioning-crd.yaml
+```
+
+### 5. Verify Okta Event Hook Integration
+
+Once the secret and the resource are applied, go back to the **Okta admin console** and verify the webhook. After verification, Okteto starts receiving `User Deactivated` and `User Deleted` events and de-provisions those users automatically.
+
+To troubleshoot the integration, check **Reports → System Log** in Okta, which lists the events sent to the webhook.
+
+## Known Hosts
+
+You can manage SSH known hosts from the Admin Dashboard or with one of the CRDs that Okteto installs. With CRDs, you define host key entries declaratively and keep them under GitOps.
+
+:::note
+The UI shows the entries you create with CRDs as read-only. Only entries with the label `app.kubernetes.io/managed-by: okteto`, which Okteto adds to the entries you create from the UI, are editable there.
+:::
+
+### 1. Prepare the known_hosts Content
+
+Collect the public host keys you want to trust, one per line, in the standard OpenSSH `known_hosts` format. For example:
+
+```text
+github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+```
+
+### 2. Create the Required Secret
+
+Create an Opaque Kubernetes secret with two base64-encoded keys:
+
+- `content`: the full content of the `known_hosts` file
+- `enabled`: a boolean flag (`true` or `false`)
+  - `true` → `dHJ1ZQ==`
+  - `false` → `ZmFsc2U=`
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ssh-known-hosts-secret
+  namespace: okteto
+type: Opaque
+data:
+  content: <base64-of-known_hosts>
+  enabled: <dHJ1ZQ==|ZmFsc2U=>
+```
+
+### 3. Create the CRD Configuration
+
+Reference the secret from a `DynamicConfig`:
+
+```yaml
+apiVersion: admin.okteto.com/v1
+kind: DynamicConfig
+metadata:
+  name: ssh-known-hosts
+  namespace: okteto
+secretRef: ssh-known-hosts-secret
+```
+
+### 4. Apply the Configuration
+
+Save the secret in `ssh-known-hosts-secret.yaml` and the `DynamicConfig` in `ssh-known-hosts-crd.yaml`, and apply them:
+
+```sh
+kubectl apply -f ssh-known-hosts-secret.yaml
+kubectl apply -f ssh-known-hosts-crd.yaml
+```
+
+### 5. Verify in the Admin Dashboard
+
+Open the Admin Dashboard and check the SSH Known Hosts section. It lists the entries from your CRD. If `enabled` is `true`, the configuration is active.

@@ -190,21 +190,26 @@ module.exports = {
           // Links to the tutorials (/tutorials/...) and the blog are
           // links to other sites (see config/shared.js).
           remarkPlugins: [shared.remarkCrossSiteLinks('docs')],
-          lastVersion: '1.50',
+          lastVersion: '1.51',
           ...(devVersionsOnly ? { onlyIncludeVersions: ['current', officialVersion] } : {}),
           versions: {
             current: {
               // aka unreleased version in development
               // Remember to also update "unreleased" redirect if changing the value!
-              label: '1.51',
-              path: '1.51',
+              label: '1.52',
+              path: '1.52',
             },
-            '1.50': {
+            '1.51': {
               // aka latest/official version
               // Remember to also update docs root redirect if changing the value!
-              label: '1.50',
+              label: '1.51',
               path: '/',
               banner: 'none',
+            },
+            '1.50': {
+              label: '1.50',
+              path: '1.50',
+              banner: 'unmaintained',
             },
             '1.49': {
               label: '1.49',
@@ -224,11 +229,6 @@ module.exports = {
             '1.46': {
               label: '1.46',
               path: '1.46',
-              banner: 'unmaintained',
-            },
-            '1.45': {
-              label: '1.45',
-              path: '1.45',
               banner: 'unmaintained',
             },
           },
