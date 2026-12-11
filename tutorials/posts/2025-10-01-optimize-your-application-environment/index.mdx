@@ -11,15 +11,15 @@ Every minute an environment takes to be ready, someone is waiting: a developer w
 
 That wait has mainly four sources: images that build from scratch, context transfer for remote builds, deploys, tests, and `okteto up`, environments with many containers that all have to start, and databases filled by seed scripts. Each section of this page removes one of them, and they add up: an environment whose images are already built, whose files are already in place, that deploys only the services you change, and whose database starts from a snapshot is ready in a fraction of the time.
 
-An AI agent with the [Okteto agent skills](/docs/agentic/) applies these optimizations to your application: it measures your builds and deploys, configures the ignore files and the caches, iterates on what improves them, and reports how much faster they get.
+An AI agent with the [Okteto agent skills](/docs/coding-agents/) applies these optimizations to your application: it measures your builds and deploys, configures the ignore files and the caches, iterates on what improves them, and reports how much faster they get.
 
 ## Fast Builds
 
-The [Okteto Build Service](/docs/core/build-service/) builds your images in the cluster with BuildKit. A build is fast when it skips what didn't change and sends only the files it needs.
+The [Okteto Build Service](/docs/application-environments/build-service/) builds your images in the cluster with BuildKit. A build is fast when it skips what didn't change and sends only the files it needs.
 
 ### Smart Builds
 
-[Smart Builds](/docs/core/build-service/#smart-builds) skip the build of an image when an image built from the same code and configuration already exists, for example because a teammate already built it. They're on by default in most Git repositories. `okteto deploy` shows the images it skips:
+[Smart Builds](/docs/application-environments/build-service/#smart-builds) skip the build of an image when an image built from the same code and configuration already exists, for example because a teammate already built it. They're on by default in most Git repositories. `okteto deploy` shows the images it skips:
 
 ```
  i  Okteto Smart Builds is skipping build of 'frontend' because it's already built from cache.
@@ -109,11 +109,11 @@ When a repository has several Dockerfiles, each one can have its own ignore file
 
 ## Fast Remote Execution
 
-`okteto deploy` and `okteto test` run their commands in the cluster with [Remote Execution](/docs/core/remote-execution/). Each run sends its context first, and each test run starts from a clean container. Send only the files each command needs, and keep the dependencies of your tests between runs.
+`okteto deploy` and `okteto test` run their commands in the cluster with [Remote Execution](/docs/reference/remote-execution/). Each run sends its context first, and each test run starts from a clean container. Send only the files each command needs, and keep the dependencies of your tests between runs.
 
 ### Deploy and Test Context
 
-A `.oktetoignore` file limits the files that `okteto deploy` and `okteto test` [send to the cluster](/docs/core/remote-execution/#ignoring-files). It uses the syntax of `.gitignore`, with a section for each phase:
+A `.oktetoignore` file limits the files that `okteto deploy` and `okteto test` [send to the cluster](/docs/reference/remote-execution/#ignoring-files). It uses the syntax of `.gitignore`, with a section for each phase:
 
 ```gitignore title=".oktetoignore"
 # Exclude everything
@@ -160,7 +160,7 @@ test:
 
 ## Fast File Sync
 
-`okteto up` synchronizes your local folder with the Development Container in both directions with [File Sync](/docs/reference/file-synchronization/). The first sync of each `okteto up` transfers every file that isn't ignored, and every later change on either side is synchronized again. A `.stignore` file in the synchronized folder lists the files that File Sync skips:
+`okteto up` synchronizes your local folder with the Development Container in both directions with [File Sync](/docs/application-environments/develop/#file-sync). The first sync of each `okteto up` transfers every file that isn't ignored, and every later change on either side is synchronized again. A `.stignore` file in the synchronized folder lists the files that File Sync skips:
 
 ```text title=".stignore"
 # Git metadata: large, and only needed on your machine
@@ -185,7 +185,7 @@ Ignore three kinds of files:
 - Dependencies that the development image already installs, such as `node_modules`: synchronizing them transfers a large folder and can replace the dependencies built for the container with the ones of your machine.
 - Files that the application, the compiler, the tests, or the debugger generate in the container: they don't need to come back to your machine.
 
-With fewer files to synchronize, `okteto up` starts sooner and keeps up with your changes. [Ignoring files](/docs/reference/file-synchronization/#ignoring-files) describes the syntax.
+With fewer files to synchronize, `okteto up` starts sooner and keeps up with your changes. [Ignoring files](/docs/application-environments/develop/#ignoring-files) describes the syntax.
 
 ## Caches in Development Containers
 
@@ -219,20 +219,20 @@ A distributed cache is one more service to run, and every container needs access
 
 A full copy of a large application in every environment has a cost that grows with the application: every environment waits for dozens of services nobody is changing to build, start, and become healthy, a deploy fails when any of them fails, and every environment reserves the resources of all of them. That cost multiplies with every developer, pull request, and AI agent that needs an environment.
 
-Most changes touch one or two services. With [Divert](/docs/development/divert/), the full application runs once in a Shared Namespace, and each environment deploys only the services it changes in its own Namespace. Requests that carry the divert header of an environment reach its version of those services, and the shared version of everything else.
+Most changes touch one or two services. With [Divert](/docs/application-environments/divert/), the full application runs once in a Shared Namespace, and each environment deploys only the services it changes in its own Namespace. Requests that carry the divert header of an environment reach its version of those services, and the shared version of everything else.
 
 - **Faster:** an environment is ready in the time it takes to deploy the services you change, not the whole application.
 - **Cheaper:** an environment uses only the resources of the services you change, so you can run many more of them, for example one per agent.
 - **More reliable:** a deploy no longer fails because of a service you don't own and aren't touching.
 - **Up to date:** every environment tests its changes against the same shared services, which you keep up to date with your main branch.
 
-A full copy is still the better fit when a change touches most of the application, or when you need control over the version of every service. The [Divert](/docs/development/divert/) docs explain [when to use it](/docs/development/divert/#when-to-use-divert), how it routes requests, and how to set up the [Shared Namespace](/docs/development/divert/shared-namespace/), and [Why flexibility is key to scaling development environments](/blog/why-flexibility-is-key-to-scaling-development-environments/) explains the tradeoffs.
+A full copy is still the better fit when a change touches most of the application, or when you need control over the version of every service. The [Divert](/docs/application-environments/divert/) docs explain [when to use it](/docs/application-environments/divert/#when-to-use-divert), how it routes requests, and how to set up the [Shared Namespace](/docs/application-environments/divert/shared-namespace/), and [Why flexibility is key to scaling development environments](/blog/why-flexibility-is-key-to-scaling-development-environments/) explains the tradeoffs.
 
 ## Data from Volume Snapshots
 
 An environment without data isn't useful, so many teams fill its database with a seed script on every deploy. Seed scripts are slow, because they insert every row one by one, and they get slower as the dataset grows. They break when the schema changes, and the data they create is a handful of fixtures that rarely looks like the data your application handles in production.
 
-[Volume Snapshots](/docs/core/use-volume-snapshots/) replace the seed script with a copy of a real database. You take a snapshot of the volume of a database once, for example of a staging database or of a dataset curated for testing, and each environment creates its own volume from that snapshot. Two annotations on the PersistentVolumeClaim of the database are all it takes:
+[Volume Snapshots](/docs/application-environments/use-volume-snapshots/) replace the seed script with a copy of a real database. You take a snapshot of the volume of a database once, for example of a staging database or of a dataset curated for testing, and each environment creates its own volume from that snapshot. Two annotations on the PersistentVolumeClaim of the database are all it takes:
 
 ```yaml
 metadata:
@@ -246,4 +246,4 @@ metadata:
 - **Consistent:** every environment and every test run starts from the same known state. To start over, redeploy the environment.
 - **Isolated:** each environment writes to its own copy, so nobody's changes or tests affect anyone else's data.
 
-The [Volume Snapshots](/docs/core/use-volume-snapshots/) docs cover the requirements, how to create snapshots, and how to restore them, and [Data Cloning](/docs/development/divert/data-cloning/) explains how to combine them with Divert.
+The [Volume Snapshots](/docs/application-environments/use-volume-snapshots/) docs cover the requirements, how to create snapshots, and how to restore them, and [Data Cloning](/docs/application-environments/divert/data-cloning/) explains how to combine them with Divert.
