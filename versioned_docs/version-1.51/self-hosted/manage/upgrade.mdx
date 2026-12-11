@@ -77,12 +77,12 @@ Okteto 1.51 removes the Okteto Autoscaler and the Helm settings related to it. `
 
 - `autoscaler`: The Okteto Autoscaler told the Kubernetes cluster autoscaler to add nodes when the real CPU and memory usage of the nodes went beyond its thresholds. The cluster autoscaler now adds nodes based on the CPU and memory requests of your pods. The upgrade removes what the Okteto Autoscaler left in your cluster: its `autoscaler-agent` Deployments, the `dev.okteto.com/overloaded` label of the nodes, and the `cluster-autoscaler.kubernetes.io/scale-down-disabled` annotation of the nodes where the Okteto Autoscaler set it. If you set this annotation yourself, the upgrade keeps it.
 - `nodeReadinessChecker`: Okteto no longer labels new nodes with `dev.okteto.com/node-ready`. The upgrade removes the node selector on this label from the DaemonSets of your Namespaces, so they also run on new nodes. Existing nodes keep the label.
-- `prepullImages`: Okteto no longer pulls its images on every node. This setting was enabled by default, so it affects every installation: the jobs that Okteto runs on a new node, such as the pipelines of your application environments, pull the Okteto images first.
+- `prepullImages`: [Warm nodes](self-hosted/helm-configuration.mdx#warmnodes) replace this setting, which pulled the Okteto images on every node and was enabled by default. Until you enable warm nodes, the jobs that Okteto runs on a new node, such as the pipelines of your application environments, pull the Okteto images first.
 
-If you used the Okteto Autoscaler, prepare for the change before upgrading:
+Prepare for the change before upgrading:
 
-- **Requests that match real usage**: Configure the [Resource Manager](admin/resource-manager.mdx) in **Automatic** mode from **Admin > Resource Manager**. It sets the CPU and memory requests of new pods from the real usage of their containers, so the cluster autoscaler adds and removes nodes according to what your workloads use.
-- **Warm nodes**: Enable [warm nodes](self-hosted/helm-configuration.mdx#warmnodes) to keep nodes ready for your application environments, with the Okteto images and the images you choose already pulled. A pod that doesn't fit on any other node runs on a warm node, without waiting for a new node. Warm nodes also pull the images that `prepullImages` used to pull on every node.
+- **Warm nodes**: Enable [warm nodes](self-hosted/helm-configuration.mdx#warmnodes) with the `warmNodes.enabled` Helm setting, which is `false` by default. Okteto then keeps nodes ready for your application environments, with the Okteto images and the images you choose already pulled, and a pod that doesn't fit on any other node runs on a warm node, without waiting for a new node. Warm nodes replace `prepullImages` in every installation, whether you used the Okteto Autoscaler or not.
+- **Requests that match real usage**: If you used the Okteto Autoscaler, configure the [Resource Manager](admin/resource-manager.mdx) in **Automatic** mode from **Admin > Resource Manager**. It sets the CPU and memory requests of new pods from the real usage of their containers, so the cluster autoscaler adds and removes nodes according to what your workloads use.
 
 If you enabled warm nodes and roll back to Okteto 1.50 with `helm rollback`, delete the `okteto-warm-nodes` Deployment, which Helm doesn't manage:
 
@@ -92,7 +92,7 @@ kubectl delete deployment okteto-warm-nodes --namespace=okteto
 
 ## Upgrading to Okteto 1.51.x – CatalogItem CRD {#upgrading-to-okteto-151x--catalogitem-crd}
 
-Okteto 1.51 adds fields to the `catalogitems.git.okteto.com` CRD: the [description](admin/catalog.mdx#add-a-description) of a Catalog item, and the [options](admin/catalog.mdx#multi-value-variables) and [description](admin/catalog.mdx#variable-descriptions) of its variables. With the default [`crds.install`](self-hosted/helm-configuration.mdx#crds) setting, `helm upgrade` updates the CRD and you don't need to do anything.
+Okteto 1.51 adds fields to the `catalogitems.git.okteto.com` CRD: the [description](admin/catalog.mdx#add-a-description) of a Catalog item, and the [options](admin/catalog.mdx#variable-options) and [description](admin/catalog.mdx#variable-descriptions) of its variables. With the default [`crds.install`](self-hosted/helm-configuration.mdx#crds) setting, `helm upgrade` updates the CRD and you don't need to do anything.
 
 If you set `crds.install` to `false`, apply the new CRD yourself when you upgrade:
 
@@ -100,7 +100,7 @@ If you set `crds.install` to `false`, apply the new CRD yourself when you upgrad
 helm template okteto okteto/okteto --namespace=okteto --version <version_number> --set crds.install=true --show-only templates/crds/git-catalog-item-crd.yaml | kubectl apply -f -
 ```
 
-Until you apply it, Kubernetes drops these fields when Okteto saves a Catalog item: the save succeeds, but the descriptions and the values of multi-value variables are lost.
+Until you apply it, Kubernetes drops these fields when Okteto saves a Catalog item: the save succeeds, but the descriptions and the options of the variables are lost.
 
 During the upgrade, or after a `helm rollback` to Okteto 1.50, an Okteto API that runs 1.50 removes these fields from any Catalog item it saves.
 
