@@ -25,8 +25,9 @@ The CronJob is suspended, so it never runs on its schedule: it's only the templa
 The hooks run whether you put the Namespace to sleep or the [Garbage Collector](/docs/admin/cleanup/) does. A few more rules:
 
 - Okteto creates the Job of a sleep hook before it scales anything down, but it doesn't wait for the Job to finish. The Job usually starts once the Deployments and StatefulSets of the Namespace are scaled down, so it must not depend on them.
-- Okteto doesn't delete the Job of a sleep hook when the Namespace goes to sleep, so it runs until it finishes.
-- Every run creates a Job with a new name, such as `<cronjob>-sleep-x7k2p`, labeled `dev.okteto.com/hook=sleep` or `dev.okteto.com/hook=wake`, and deletes the finished Jobs of the previous runs of the same hook. The logs of the last run stay available.
+- Okteto doesn't delete the Job of a sleep hook when the Namespace goes to sleep, so it runs until it finishes. If the Namespace wakes up before the Job finishes, Okteto deletes it before it creates the Jobs of the wake hooks, so it doesn't undo them. In the same way, when the Namespace goes to sleep, Okteto deletes the Jobs of the wake hooks that haven't finished.
+- Every run creates a Job with a new name, such as `<cronjob>-sleep-x7k2p`, labeled `dev.okteto.com/hook=sleep` or `dev.okteto.com/hook=wake`. Then Okteto deletes the Jobs of the previous runs of the same hook that aren't running anymore. The logs of the last run stay available.
+- A hook can run more than once in a row. For example, `okteto namespace wake` runs the wake hooks even if the Namespace is already awake. Write the command of the Job so that running it again has the same result, like the commands in [Switch Off Cloud Resources](#switch-off-cloud-resources).
 - If Okteto can't create the Job, it logs the error, and the Namespace goes to sleep or wakes up anyway.
 - A Namespace can have several hooks, for example one that switches off a virtual machine and another that sends a notification.
 
@@ -284,6 +285,8 @@ The Namespace goes to sleep or wakes up anyway. The Job retries as many times as
 ```bash
 kubectl logs -n <namespace> job/<job name>
 ```
+
+To run the wake hooks again once you fix the error, run `okteto namespace wake <namespace>`, even if the Namespace is already awake.
 
 ### Can I put the annotation on a Deployment or a Job?
 
