@@ -95,9 +95,9 @@ For coding agents, Signadot offers an MCP server and skills that let an agent cr
 
 Okteto runs in your cluster, and each developer, each pull request, and each coding agent gets its own application environment, in a dedicated namespace. An [Okteto Manifest](/docs/reference/okteto-manifest/) in the repository defines how to build, deploy, develop, and test the application, and the same definition creates every environment.
 
-An environment can be a full copy of the application. With [Divert](/docs/development/divert/), it deploys in your namespace only the services you change, or those plus any others you want your own copy of, on top of a shared environment that runs the rest. Okteto builds the images in the cluster, synchronizes your code changes in seconds to the pod that runs your service, creates a [Preview Environment](/docs/previews/) for each pull request, and runs the tests in the cluster too.
+An environment can be a full copy of the application. With [Divert](/docs/application-environments/divert/), it deploys in your namespace only the services you change, or those plus any others you want your own copy of, on top of a shared environment that runs the rest. Okteto builds the images in the cluster, synchronizes your code changes in seconds to the pod that runs your service, creates a [Preview Environment](/docs/previews/) for each pull request, and runs the tests in the cluster too.
 
-Okteto also includes the infrastructure to [run coding agents](https://www.okteto.com/agents-on-kubernetes/) on your cluster. Each agent works in a light agent sandbox, under the access and policies the platform team defines, and gets its own application environment, the same one a developer gets. Agents that run elsewhere, such as Claude Code on a laptop, use the [Okteto agent skills](/docs/agentic/) to work in the same environments.
+Okteto also includes the infrastructure to [run coding agents](https://www.okteto.com/agents-on-kubernetes/) on your cluster. Each agent works in a light agent sandbox, under the access and policies the platform team defines, and gets its own application environment, the same one a developer gets. Agents that run elsewhere, such as Claude Code on a laptop, use the [Okteto agent skills](/docs/coding-agents/) to work in the same environments.
 
 The whole platform, control plane included, runs in your cluster: Self-Hosted on any Kubernetes cluster, air-gapped, or Bring Your Own Cloud (BYOC). Okteto is priced per user, with a free Starter plan for up to 5 users.
 
@@ -119,11 +119,11 @@ The whole platform, control plane included, runs in your cluster: Self-Hosted on
 
 Divert is how Okteto deploys only the services you change. It covers the same ground as a Signadot sandbox, with standard Kubernetes resources:
 
-- **Requests**: Divert routes HTTP and gRPC requests by the divert header, the W3C [`baggage`](https://www.w3.org/TR/baggage/) header that OpenTelemetry already propagates. See [Header Propagation](/docs/development/divert/header-propagation/).
+- **Requests**: Divert routes HTTP and gRPC requests by the divert header, the W3C [`baggage`](https://www.w3.org/TR/baggage/) header that OpenTelemetry already propagates. See [Header Propagation](/docs/application-environments/divert/header-propagation/).
 - **Service meshes**: the default driver uses the [Gateway API](https://gateway-api.sigs.k8s.io/), and works with any mesh that implements [GAMMA](https://gateway-api.sigs.k8s.io/mesh/gamma/), such as Linkerd and Istio. Clusters that define their routing with Istio VirtualServices can use the VirtualServices driver. Only the Shared Namespace needs the mesh: Overlay Namespaces don't.
-- **Message queues**: with [Queue Splitting](/docs/development/divert/queue-splitting/), when each subsystem owns its queues, deploying the subsystem in your namespace gives you your own broker and consumers, without changes to your producers or consumers. When services share a broker, consumers filter messages by the divert header.
-- **Databases**: with [Data Cloning](/docs/development/divert/data-cloning/), your namespace gets its own copy of the databases it writes to, restored from a Volume Snapshot of the shared data or with your own dump and restore scripts, or a tenant of its own in the shared database.
-- **Shared environment**: the [Shared Namespace](/docs/development/divert/shared-namespace/) can be a Preview Environment that your CI redeploys on every merge, or any namespace in the same cluster that Okteto doesn't manage, such as your existing staging.
+- **Message queues**: with [Queue Splitting](/docs/application-environments/divert/queue-splitting/), when each subsystem owns its queues, deploying the subsystem in your namespace gives you your own broker and consumers, without changes to your producers or consumers. When services share a broker, consumers filter messages by the divert header.
+- **Databases**: with [Data Cloning](/docs/application-environments/divert/data-cloning/), your namespace gets its own copy of the databases it writes to, restored from a Volume Snapshot of the shared data or with your own dump and restore scripts, or a tenant of its own in the shared database.
+- **Shared environment**: the [Shared Namespace](/docs/application-environments/divert/shared-namespace/) can be a Preview Environment that your CI redeploys on every merge, or any namespace in the same cluster that Okteto doesn't manage, such as your existing staging.
 
 ## Why a Dedicated Namespace Matters
 
@@ -131,7 +131,7 @@ A namespace is the unit Kubernetes already uses for isolation, access, and polic
 
 ### Real Data, Not Seed Scripts
 
-An environment needs data that looks like production's. Okteto uses the native [Volume Snapshots](/docs/core/use-volume-snapshots/) of Kubernetes, through the CSI driver of your cluster, to restore a volume of the environment from a snapshot of the shared one. Any data store that keeps its data in a volume gets a full, realistic copy of the data, in the time it takes to restore a disk, and its writes never reach anyone else. Nobody has to write and maintain a workflow per resource, and developers and agents don't have to limit their tests to the data a seed script loads. If your team already has dump and restore scripts, the Okteto Manifest runs them as part of the deploy.
+An environment needs data that looks like production's. Okteto uses the native [Volume Snapshots](/docs/application-environments/use-volume-snapshots/) of Kubernetes, through the CSI driver of your cluster, to restore a volume of the environment from a snapshot of the shared one. Any data store that keeps its data in a volume gets a full, realistic copy of the data, in the time it takes to restore a disk, and its writes never reach anyone else. Nobody has to write and maintain a workflow per resource, and developers and agents don't have to limit their tests to the data a seed script loads. If your team already has dump and restore scripts, the Okteto Manifest runs them as part of the deploy.
 
 ### Standard Routing on Your Service Mesh
 
@@ -139,7 +139,7 @@ When an environment only runs the services you change, the requests for those se
 
 ### Builds Inside the Loop
 
-A developer or an agent can't verify a change until it's built and deployed. Okteto builds the images in the cluster, with the [Okteto Build Service](/docs/core/build-service/), as part of the environment, so an agent writes the code, builds it, deploys it, and tests it without waiting for an external pipeline or a human to close the loop. When the build depends on a CI pipeline, every iteration waits for it. For the services you don't change, an environment can reuse any image you choose, such as the one your CI already built.
+A developer or an agent can't verify a change until it's built and deployed. Okteto builds the images in the cluster, with the [Okteto Build Service](/docs/application-environments/build-service/), as part of the environment, so an agent writes the code, builds it, deploys it, and tests it without waiting for an external pipeline or a human to close the loop. When the build depends on a CI pipeline, every iteration waits for it. For the services you don't change, an environment can reuse any image you choose, such as the one your CI already built.
 
 ### The Same Access and Policies as Production
 
@@ -153,7 +153,7 @@ Okteto's control plane runs in your cluster, next to the environments. Your code
 
 Both products help coding agents test their changes against the real application. With Signadot, the agent runs wherever you run it, and uses Signadot's MCP server to create a sandbox for its change.
 
-With Okteto, the agents run wherever you run them too, using the [Okteto agent skills](/docs/agentic/), or on your cluster, under the policies the platform team defines. Either way, each one builds, deploys, and tests its change in its own application environment before it opens a pull request. The data it writes is its own, and the routing to its services is standard. That is what lets a team run many agents in parallel and trust what they produce.
+With Okteto, the agents run wherever you run them too, using the [Okteto agent skills](/docs/coding-agents/), or on your cluster, under the policies the platform team defines. Either way, each one builds, deploys, and tests its change in its own application environment before it opens a pull request. The data it writes is its own, and the routing to its services is standard. That is what lets a team run many agents in parallel and trust what they produce.
 
 ## Choosing the Right Solution for Your Team
 
