@@ -1,55 +1,68 @@
 ---
 title: Divert
-description: Cluster requirements to enable Divert with a service mesh based on the Gateway API or on Istio VirtualServices.
+description: Cluster requirements to enable Divert with the Okteto divert proxy and Gateway API, or with Istio VirtualServices.
 sidebar_label: Divert
 ---
 
-Divert needs a service mesh in each Shared Namespace and a few Okteto Helm values. The service mesh routes the calls between the Shared Namespace's services, and sends the requests that carry a divert header to the overlay services. Once the cluster has a service mesh, developers can use Divert from their Okteto Manifests, as described in [Overlay Namespace](application-environments/divert/overlay-namespace.mdx).
+Divert needs a component in each Shared Namespace that routes the calls between its services by the divert header, and sends the ones that carry a divert header to the overlay services. Okteto provides that component with the default driver, the divert proxy, or uses Istio with the VirtualServices driver. Once the cluster meets the requirements of a driver, developers can use Divert from their Okteto Manifests, as described in [Overlay Namespace](application-environments/divert/overlay-namespace.mdx).
 
 :::info Talk to us
-Service meshes, gateway controllers, and network policies are configured differently in every cluster, and their setup can add steps to enabling Divert. This page covers the common setups. [Talk to us](https://www.okteto.com/contact/) and we'll guide you through your cluster's configuration.
+Gateway controllers, network plugins, and network policies are configured differently in every cluster, and their setup can add steps to enabling Divert. This page covers the common setups. [Talk to us](https://www.okteto.com/contact/) and we'll guide you through your cluster's configuration.
 :::
-
-## Requirements
-
-- A service mesh that routes east-west traffic, the calls between services, by the `baggage` header. The cluster gateway controller routes the requests that enter through the Shared Namespace's endpoints, but it doesn't see the calls between services inside it. Meshes that implement [GAMMA](https://gateway-api.sigs.k8s.io/mesh/gamma/), the Gateway API support for service meshes, such as Linkerd and Istio, route those calls with the same `HTTPRoute` resources
-- The service mesh enabled in each **Shared Namespace**, with sidecar injection or in sidecar-less mode. Overlay Namespaces don't need it, and you don't need to configure anything for them: Okteto automatically adds the Shared Namespace to the DNS search list of the pods it deploys in an Overlay Namespace. Kubernetes resolves a service name in the pod's own namespace first, so a call by service name reaches the overlay service if it's deployed in the Overlay Namespace, and the shared service otherwise
 
 ## Drivers
 
-Okteto supports two drivers to route the requests with a divert header to the overlay services. Choose the one that matches your service mesh:
+Okteto supports two drivers to route the requests with a divert header to the overlay services:
 
-- **Gateway API**: for service meshes that implement the Gateway API, such as Linkerd. Okteto creates the routing rules as Gateway API `HTTPRoute` resources.
+- **Gateway API**: the default. Okteto injects its own divert proxy as a sidecar in the pods of the Shared Namespace, and creates the routing rules as Gateway API `HTTPRoute` resources. It doesn't need a service mesh.
 - **VirtualServices**: for clusters that use Istio and applications that define their routing with VirtualServices. Okteto adds the routing rules to those VirtualServices.
 
 ### Gateway API
 
-The Gateway API driver works with any service mesh that implements [GAMMA](https://gateway-api.sigs.k8s.io/mesh/gamma/), the [Gateway API](https://gateway-api.sigs.k8s.io/) support for east-west traffic, such as [Linkerd](https://linkerd.io/). For each overlay service, Okteto creates an `HTTPRoute` in the Shared Namespace that sends the requests with the divert header of the Overlay Namespace to the overlay service, and every other request to the shared service. Enable it in your Okteto Helm values:
+With the Gateway API driver, the divert proxy routes the calls between services, and the Gateway controller of your Okteto instance routes the requests that enter through the endpoints of the Shared Namespace. The divert controller, part of every Okteto installation, keeps both in sync with the `divert` sections that developers deploy: there's no Helm value to enable. The `divert.enabled` and `divert.originalDestinationHeader` Helm values of earlier versions aren't used anymore: remove them from your Okteto Helm values.
 
-```yaml
-divert:
-  enabled: true
+The driver has these requirements:
+
+- **Gateway API for your application endpoints.** Your Okteto instance serves application endpoints with Gateway API, as described in [Migrate to Gateway API](self-hosted/manage/migrate-to-gateway-api.mdx), and the Shared Namespace exposes its endpoints with [HTTPRoutes](application-environments/endpoints/httproutes.mdx). A request that enters through an Ingress isn't routed by the divert header: it reaches the shared service that the Ingress points to. The Gateway API CRDs (`v1`) must be installed in the cluster: the divert controller starts once they are.
+- **A Shared Namespace managed by Okteto.** A namespace that Okteto doesn't manage can only be a Shared Namespace with the VirtualServices driver.
+- **The `NET_ADMIN` capability for one init container.** The divert proxy adds an init container to each pod, which redirects the pod's connections to Service IPs to the divert proxy. It's the only container that needs `NET_ADMIN`. If a policy of your cluster forbids that capability, allow it in the Shared Namespaces.
+- **Cilium with kube-proxy replacement:** set `socketLB.hostNamespaceOnly=true` in your Cilium configuration. Without it, Cilium resolves Service IPs before the connections reach the divert proxy.
+
+The divert proxy isn't injected in pods that use the host network.
+
+To inject the divert proxy in the pods of a Shared Namespace, annotate the namespace with `divert.okteto.com: "true"`. For a Shared Namespace named `staging`:
+
+```bash
+kubectl annotate namespace staging divert.okteto.com=true
 ```
 
-The Gateway API CRDs (`v1`) must be installed in the cluster. Okteto doesn't install them: install them before enabling Divert, following the [Gateway API installation guide](https://gateway-api.sigs.k8s.io/guides/#installing-gateway-api) or your service mesh's instructions. Gateway API is the default driver, so developers don't set any driver in their Okteto Manifest.
+The annotation applies to the pods created after you set it, and a pod can opt out with the same annotation set to `"false"`. [Divert Proxy](application-environments/divert/shared-namespace.mdx#divert-proxy) explains how to restart the running pods and which pods to exclude. Overlay Namespaces don't need the divert proxy, and you don't need to configure anything for them: Okteto adds the Shared Namespace to the DNS search list of the pods it deploys in an Overlay Namespace, so a call by service name reaches the overlay service if it's deployed there, and the shared service otherwise.
+
+The driver has these limits:
+
+- The divert proxy routes HTTP/1.1, HTTP/2 without TLS, and gRPC calls. Calls between services that use TLS, and other protocols, pass through it unchanged.
+- At the endpoints of the Shared Namespace, Divert routes the rules of `HTTPRoute` resources. `GRPCRoute` resources aren't supported.
+- A match of an HTTPRoute of the Shared Namespace that already has 16 header conditions, the maximum of Gateway API, isn't routed by the divert header: Divert can't add its own condition to it.
+
+Gateway API is the default driver, so developers don't set any driver in their Okteto Manifest.
 
 ### VirtualServices
 
-The VirtualServices driver works with clusters that use Istio, when your applications define their routing with VirtualServices. Okteto adds rules to the Shared Namespace's VirtualServices that send the requests with the divert header of the Overlay Namespace to the overlay services. Enable it in your Okteto Helm values, instead of `divert`:
+The VirtualServices driver works with clusters that use Istio, when your applications define their routing with VirtualServices. Okteto adds rules to the Shared Namespace's VirtualServices that send the requests with the divert header of the Overlay Namespace to the overlay services. Enable it in your Okteto Helm values:
 
 ```yaml
 virtualServices:
   enabled: true
 ```
 
-Developers set `driver: istio` and the VirtualServices to divert in their Okteto Manifest.
+Istio must be enabled in each Shared Namespace, with sidecar injection or in sidecar-less mode. Developers set `driver: istio` and the VirtualServices to divert in their Okteto Manifest.
 
 ## Network Policies
 
 Divert needs traffic in both directions between a Shared Namespace and its Overlay Namespaces:
 
 - **From the Overlay Namespace to the Shared Namespace**: your overlay services call the shared services they don't deploy.
-- **From the Shared Namespace to the Overlay Namespace**: the service mesh sends requests with your divert header from the shared services to your overlay services.
+- **From the Shared Namespace to the Overlay Namespace**: the divert proxy, or Istio with the VirtualServices driver, sends requests with your divert header from the shared services to your overlay services.
 
 If you enable [`networkPolicies`](self-hosted/helm-configuration.mdx#networkpolicies) in your Okteto Helm values, Okteto applies the rules in `networkPolicies.ingress` to every Namespace it manages. Add a rule that allows ingress from every Okteto Namespace (Okteto Namespaces are labeled `dev.okteto.com: "true"`):
 
@@ -67,7 +80,7 @@ Because the rule is applied to both the Shared Namespace and the Overlay Namespa
 
 ## Shared Namespaces Outside Okteto
 
-A Shared Namespace can be a namespace that Okteto doesn't manage, in the same cluster. Enable the service mesh in it, as in any Shared Namespace, and configure the following settings. The examples use a namespace named `staging`.
+With the VirtualServices driver, a Shared Namespace can be a namespace that Okteto doesn't manage, in the same cluster. The Gateway API driver doesn't support it: Okteto only injects the divert proxy in the namespaces it manages. Enable Istio in the namespace, as in any Shared Namespace, and configure the following settings. The examples use a namespace named `staging`.
 
 ### Access for Developers
 
@@ -81,12 +94,6 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["services"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: ["networking.k8s.io"]
-    resources: ["ingresses"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: ["gateway.networking.k8s.io"]
-    resources: ["httproutes", "grpcroutes"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["networking.istio.io"]
     resources: ["virtualservices"]
@@ -142,7 +149,7 @@ spec:
 
 ### Istio VirtualServices
 
-With Istio VirtualServices, also select the Shared Namespace with `virtualServices.namespaceSelector` in your Okteto Helm values. Okteto's mutating webhook only receives events from the namespaces Okteto manages. This setting adds the Shared Namespace, so Okteto can respond to changes in its VirtualServices:
+Also select the Shared Namespace with `virtualServices.namespaceSelector` in your Okteto Helm values. Okteto's mutating webhook only receives events from the namespaces Okteto manages. This setting adds the Shared Namespace, so Okteto can respond to changes in its VirtualServices:
 
 ```yaml
 virtualServices:

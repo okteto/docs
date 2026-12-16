@@ -5,7 +5,7 @@ sidebar_label: Shared Namespace
 id: shared-namespace
 ---
 
-The Shared Namespace runs the complete application. Overlay Namespaces use it for every service they don't deploy, so it should run the latest version of every service.
+The Shared Namespace runs the complete application. Overlay Namespaces use it for every service they don't deploy, so it should run the latest version of every service. The [Divert quickstart](application-environments/divert/quickstart.mdx) creates one for a sample application.
 
 ## Preview Environment Redeployed on Every Merge
 
@@ -33,6 +33,47 @@ jobs:
 
 Make the Shared Namespace [persistent](admin/namespaces.mdx#persistent-namespaces), so it never goes to sleep.
 
+## Divert Proxy
+
+With the Gateway API driver, the default, the pods of the Shared Namespace run the divert proxy, a sidecar that Okteto injects. When a shared service calls another service, the divert proxy sends the call to the overlay service if the request carries a divert header and that Overlay Namespace diverts the service, and to the shared service otherwise. The VirtualServices driver doesn't use the divert proxy: Istio routes the calls.
+
+To inject the divert proxy in every pod of the Shared Namespace, annotate the namespace. For a Shared Namespace named `staging`:
+
+```bash
+kubectl annotate namespace staging divert.okteto.com=true
+```
+
+The annotation applies to the pods created after you set it. Okteto doesn't restart the pods that are already running: redeploy the application, or restart its workloads, so they get the divert proxy:
+
+```bash
+kubectl rollout restart deployment,statefulset -n staging
+```
+
+A pod can override the annotation of its namespace with the same annotation in its pod template:
+
+| Pod annotation | Result |
+|---|---|
+| `divert.okteto.com: "false"` | The pod doesn't get the divert proxy, even in an annotated namespace |
+| `divert.okteto.com: "true"` | The pod gets the divert proxy, even if its namespace isn't annotated |
+
+Set it to `"false"` in the pods that don't call other services over HTTP or gRPC, such as databases and message brokers. The divert proxy has nothing to route there, and the pod runs with one container less:
+
+```yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongodb
+spec:
+  template:
+    metadata:
+      annotations:
+        divert.okteto.com: "false"
+```
+
+The divert proxy routes HTTP/1.1, HTTP/2 without TLS, and gRPC calls to other services. Calls that use TLS and other protocols pass through it unchanged, so they aren't routed by the divert header.
+
 ## Namespace Outside Okteto
 
-The Shared Namespace can also be a namespace that Okteto doesn't manage, such as an existing staging namespace with production-like data. It must run in the same cluster as the Overlay Namespaces: Divert routes requests between namespaces of the same cluster, so a Shared Namespace in another cluster isn't supported. Your Admin configures access to it, as described in [Shared Namespaces Outside Okteto](self-hosted/install/divert/index.mdx#shared-namespaces-outside-okteto).
+With the VirtualServices driver, the Shared Namespace can also be a namespace that Okteto doesn't manage, such as an existing staging namespace with production-like data. It must run in the same cluster as the Overlay Namespaces: Divert routes requests between namespaces of the same cluster, so a Shared Namespace in another cluster isn't supported. Your Admin configures access to it, as described in [Shared Namespaces Outside Okteto](self-hosted/install/divert/index.mdx#shared-namespaces-outside-okteto).
+
+With the Gateway API driver, the Shared Namespace must be a namespace managed by Okteto.
