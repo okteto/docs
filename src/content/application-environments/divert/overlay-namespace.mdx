@@ -70,6 +70,36 @@ deploy:
 </TabItem>
 </Tabs>
 
+## Deploying the Same Subsystem in the Shared Namespace
+
+The Shared Namespace runs every subsystem without Divert. There are two ways to deploy a subsystem with Divert in your Overlay Namespace and without it in the Shared Namespace:
+
+1. **Ignore the `divert` section in the Shared Namespace.** The Okteto Manifest of the subsystem has the `divert` section, and the Shared Namespace deploys it with the `--no-divert` flag:
+
+   ```yaml title="okteto.yaml"
+   deploy:
+     commands:
+       - name: Deploy the rent subsystem
+         command: okteto deploy -f rent/okteto.yaml --no-divert
+       - name: Deploy the catalog subsystem
+         command: okteto deploy -f catalog/okteto.yaml --no-divert
+   ```
+
+2. **Keep the `divert` section in its own Okteto Manifest.** The Okteto Manifest of the subsystem has no `divert` section. A second Okteto Manifest has it, and deploys the first one:
+
+   ```yaml title="rent/okteto.divert.yaml"
+   deploy:
+     commands:
+       - name: Deploy the rent subsystem
+         command: okteto deploy -f rent/okteto.yaml
+     divert:
+       services:
+         - name: rent
+           namespace: staging
+   ```
+
+   An `okteto deploy` command that runs in the `deploy` commands of an Okteto Manifest with a `divert` section uses that section, unless its own Okteto Manifest has one. Deploy `rent/okteto.divert.yaml` in your Overlay Namespace, and `rent/okteto.yaml` in the Shared Namespace.
+
 ## How Divert Works in Your Overlay Namespace
 
 When you enable Divert in your Okteto Manifest, `okteto deploy` runs the `deploy` commands and then:

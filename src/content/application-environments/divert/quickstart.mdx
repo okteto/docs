@@ -42,17 +42,17 @@ okteto deploy --wait
 
 The `divert.okteto.com=true` annotation tells Okteto to inject the divert proxy, a sidecar, in every pod created in the namespace. The divert proxy routes the calls between services by their `baggage` header. Annotate the namespace before you deploy: a pod that is already running only gets the divert proxy when it's created again.
 
-`okteto deploy` uses the Okteto Manifest at the root of the repository, which deploys the three subsystems by deploying the Okteto Manifest of each one:
+`okteto deploy` uses the Okteto Manifest at the root of the repository, which deploys the three subsystems by deploying the Okteto Manifest of each one. The Okteto Manifest of each subsystem has a `divert` section, and the `--no-divert` flag ignores it, because the Shared Namespace runs the whole application:
 
 ```yaml title="okteto.yaml"
 deploy:
   commands:
     - name: Deploy the accounts subsystem
-      command: okteto deploy -f accounts/okteto.yaml --wait
+      command: okteto deploy -f accounts/okteto.yaml --wait --no-divert
     - name: Deploy the delivery subsystem
-      command: okteto deploy -f delivery/okteto.yaml --wait
+      command: okteto deploy -f delivery/okteto.yaml --wait --no-divert
     - name: Deploy the frontend subsystem
-      command: okteto deploy -f frontend/okteto.yaml --wait
+      command: okteto deploy -f frontend/okteto.yaml --wait --no-divert
 ```
 
 The application is available at `https://messages-staging.<your-okteto-domain>`. Run `okteto endpoints` to see the endpoints of the namespace.
@@ -72,11 +72,11 @@ Do the same for your data stores, and for any other pod that makes no HTTP or gR
 
 ## Overlay Namespace
 
-An Overlay Namespace runs only the subsystem you change. Create a namespace named `cindy` and deploy the delivery subsystem in it, with its own Okteto Manifest. The `SHARED_NAMESPACE` variable is the name of the Shared Namespace:
+An Overlay Namespace runs only the subsystem you change. Create a namespace named `cindy` and deploy the delivery subsystem in it, with its own Okteto Manifest:
 
 ```bash
 okteto namespace create cindy
-okteto deploy -f delivery/okteto.yaml --wait --var SHARED_NAMESPACE=staging
+okteto deploy -f delivery/okteto.yaml --wait
 ```
 
 The `cindy` namespace now runs `delivery-api`, `delivery-worker`, and their own PostgreSQL and RabbitMQ. It doesn't run the frontend or the accounts subsystem.
@@ -91,10 +91,10 @@ deploy:
   divert:
     services:
       - name: delivery-api
-        namespace: ${SHARED_NAMESPACE:-$OKTETO_NAMESPACE}
+        namespace: ${SHARED_NAMESPACE:-staging}
 ```
 
-Requests for `delivery-api` that carry the divert header of `cindy` go to the `delivery-api` of the `cindy` namespace. Without `SHARED_NAMESPACE`, the namespace of the service is the one you deploy to, and Okteto skips Divert: that's how the same Okteto Manifest deploys the subsystem in the Shared Namespace.
+Requests for `delivery-api` that carry the divert header of `cindy` go to the `delivery-api` of the `cindy` namespace. The Shared Namespace is `staging` unless you set another one, with `--var SHARED_NAMESPACE=<namespace>`.
 
 ## Requests with and without the Divert Header
 
@@ -148,7 +148,7 @@ Messages addresses the databases and queues that a subsystem owns with their nam
 To change two subsystems at once, deploy both in the same Overlay Namespace. Add the accounts subsystem to `cindy`:
 
 ```bash
-okteto deploy -f accounts/okteto.yaml --wait --var SHARED_NAMESPACE=staging
+okteto deploy -f accounts/okteto.yaml --wait
 ```
 
 `delivery-api` and `delivery-worker` call `accounts-grpc` by its service name. That name resolves to your Overlay Namespace first, and to the Shared Namespace when you didn't deploy the service. Your delivery subsystem now calls your accounts subsystem, and the Shared Namespace still serves the frontend. Each subsystem is deployed on its own, so you can add one to your Overlay Namespace, or redeploy it, without touching the other.
