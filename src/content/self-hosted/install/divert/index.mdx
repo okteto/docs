@@ -26,7 +26,7 @@ The driver has these requirements:
 - **Gateway API for your application endpoints.** Your Okteto instance serves application endpoints with Gateway API, as described in [Migrate to Gateway API](self-hosted/manage/migrate-to-gateway-api.mdx), and the Shared Namespace exposes its endpoints with [HTTPRoutes](application-environments/endpoints/httproutes.mdx). A request that enters through an Ingress isn't routed by the divert header: it reaches the shared service that the Ingress points to. The Gateway API CRDs (`v1`) must be installed in the cluster: the divert controller starts once they are.
 - **A Shared Namespace managed by Okteto.** To use a namespace that Okteto doesn't manage as a Shared Namespace, contact Okteto support: they guide you through the setup.
 - **The `NET_ADMIN` capability for one init container.** The divert proxy adds an init container to each pod, which redirects the pod's connections to Service IPs to the divert proxy. It's the only container that needs `NET_ADMIN`. If a policy of your cluster forbids that capability, allow it in the Shared Namespaces.
-- **Cilium with kube-proxy replacement:** set `socketLB.hostNamespaceOnly=true` in your Cilium configuration. Without it, Cilium resolves Service IPs before the connections reach the divert proxy.
+- **Cilium with kube-proxy replacement:** set `socketLB.hostNamespaceOnly=true` in your Cilium configuration. Without it, Cilium resolves Service IPs before the connections reach the divert proxy: no request is diverted, and nothing fails.
 
 :::info Applications exposed with Ingress
 If your services are exposed with Ingress resources, contact Okteto support. They guide you through enabling Divert for your application.
@@ -40,7 +40,7 @@ To inject the divert proxy in the pods of a Shared Namespace, annotate the names
 kubectl annotate namespace staging divert.okteto.com=true
 ```
 
-The annotation applies to the pods created after you set it, and a pod can opt out with the same annotation set to `"false"`. [Divert Proxy](application-environments/divert/shared-namespace.mdx#divert-proxy) explains how to restart the running pods and which pods to exclude. Overlay Namespaces don't need the divert proxy, and you don't need to configure anything for them: Okteto adds the Shared Namespace to the DNS search list of the pods it deploys in an Overlay Namespace, so a call by service name reaches the overlay service if it's deployed there, and the shared service otherwise.
+The annotation applies to the pods created after you set it, and a pod can opt out with the same annotation set to `"false"`. [Divert Proxy](application-environments/divert/shared-namespace.mdx#divert-proxy) explains how to restart the running pods and which pods to exclude. The annotation also shares the Services and HTTPRoutes of the namespace: Divert only applies to what its owner shares, and [Shared Services](application-environments/divert/shared-namespace.mdx#shared-services) explains how to share, or keep out, a single Service or HTTPRoute. Overlay Namespaces don't need the divert proxy, and you don't need to configure anything for them: Okteto adds the Shared Namespace to the DNS search list of the pods it deploys in an Overlay Namespace, so a call by service name reaches the overlay service if it's deployed there, and the shared service otherwise.
 
 The driver has these limits:
 
@@ -48,11 +48,11 @@ The driver has these limits:
 - At the endpoints of the Shared Namespace, Divert routes the rules of `HTTPRoute` resources. `GRPCRoute` resources aren't supported.
 - A match of an HTTPRoute of the Shared Namespace that already has 16 header conditions, the maximum of Gateway API, isn't routed by the divert header: Divert can't add its own condition to it.
 - For the hosts of an Overlay Namespace, Divert creates copies of the diverted HTTPRoutes in the Overlay Namespace. A policy of your Gateway controller that targets an HTTPRoute of the Shared Namespace by name, such as an authentication policy, doesn't apply to those copies. Policies attached to the Gateway apply to them. The copies have the labels of the diverted HTTPRoute, except the ones of Okteto, Kubernetes, Helm and Argo CD, so a policy that selects HTTPRoutes by label applies to them if it's also deployed in the Overlay Namespace.
-- The first time an Overlay Namespace diverts a service, the divert proxies of the Shared Namespace close the connections that their pods have open to that service, so the next requests are routed by the divert header. Clients that reuse connections reconnect. It doesn't happen again while at least one Overlay Namespace diverts the service.
+- The divert proxy reads the first bytes of every connection that a pod opens to a Service, to tell HTTP from other protocols. With a protocol where the server sends the first bytes, such as MySQL or SMTP, each new connection waits 100 milliseconds before it passes through. If that matters for a pod that doesn't call other services over HTTP or gRPC, [leave it without the divert proxy](application-environments/divert/shared-namespace.mdx#divert-proxy).
 
 #### Divert Proxy Resources
 
-The divert proxy uses about 10Mi of memory, and up to 15Mi more in pods that call services diverted by many Overlay Namespaces. Its CPU usage grows with the requests that the pod sends to diverted services. The defaults fit most pods, and you can change them in your Okteto Helm values:
+The divert proxy uses about 10Mi of memory, and up to 15Mi more in pods that send many requests to other services. Its CPU usage grows with the HTTP and gRPC requests that the pod sends to other services, and with the Overlay Namespaces that divert them. The defaults fit most pods, and you can change them in your Okteto Helm values:
 
 ```yaml
 divert:
