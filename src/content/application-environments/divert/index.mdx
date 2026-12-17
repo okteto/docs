@@ -119,3 +119,15 @@ Yes. The overlay services of an Overlay Namespace call each other directly, and 
 ### Do I need a service mesh to use Divert?
 
 No. With the Gateway API driver, the default, Okteto injects its own divert proxy in the pods of the Shared Namespace, and the pods of your Overlay Namespace don't need it. Only the VirtualServices driver needs a service mesh, Istio, in the Shared Namespace.
+
+### How many Overlay Namespaces can divert the same service?
+
+There's no fixed limit. Each Overlay Namespace adds one routing rule to the service, and the divert proxy checks them in order, so its CPU usage grows with the number of Overlay Namespaces. See [Divert Proxy Resources](self-hosted/install/divert/index.mdx#divert-proxy-resources).
+
+### What happens to the divert proxy when Okteto is upgraded?
+
+Nothing until the pods are created again. The pods of the Shared Namespace keep the divert proxy they were created with, which keeps working, and get the new one the next time they are deployed. See [Divert Proxy Upgrades](self-hosted/install/divert/index.mdx#divert-proxy-upgrades).
+
+### Do the policies of my Gateway apply to the hosts of an Overlay Namespace?
+
+The ones attached to the Gateway do. The ones attached to an HTTPRoute of the Shared Namespace don't, because the hosts of an Overlay Namespace are served by copies of that HTTPRoute in the Overlay Namespace. See the limits of the [Gateway API driver](self-hosted/install/divert/index.mdx#gateway-api).

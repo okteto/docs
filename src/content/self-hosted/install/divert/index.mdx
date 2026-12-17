@@ -19,7 +19,7 @@ Okteto supports two drivers to route the requests with a divert header to the ov
 
 ### Gateway API
 
-With the Gateway API driver, the divert proxy routes the calls between services, and the Gateway controller of your Okteto instance routes the requests that enter through the endpoints of the Shared Namespace. The divert controller, installed by default (`divert.enabled` in your Okteto Helm values), keeps both in sync with the `divert` sections that developers deploy: there's no Helm value to enable. The `divert.enabled` and `divert.originalDestinationHeader` Helm values of earlier versions aren't used anymore: remove them from your Okteto Helm values.
+With the Gateway API driver, the divert proxy routes the calls between services, and the Gateway controller of your Okteto instance routes the requests that enter through the endpoints of the Shared Namespace. The divert controller, installed by default (`divert.enabled` in your Okteto Helm values), keeps both in sync with the `divert` sections that developers deploy: there's no Helm value to enable. The `divert.originalDestinationHeader` Helm value of earlier versions isn't used anymore: remove it from your Okteto Helm values.
 
 The driver has these requirements:
 
@@ -47,6 +47,34 @@ The driver has these limits:
 - The divert proxy routes HTTP/1.1, HTTP/2 without TLS, and gRPC calls. Calls between services that use TLS, and other protocols, pass through it unchanged.
 - At the endpoints of the Shared Namespace, Divert routes the rules of `HTTPRoute` resources. `GRPCRoute` resources aren't supported.
 - A match of an HTTPRoute of the Shared Namespace that already has 16 header conditions, the maximum of Gateway API, isn't routed by the divert header: Divert can't add its own condition to it.
+- For the hosts of an Overlay Namespace, Divert creates copies of the diverted HTTPRoutes in the Overlay Namespace. A policy of your Gateway controller that targets an HTTPRoute of the Shared Namespace by name, such as an authentication policy, doesn't apply to those copies. Policies attached to the Gateway apply to them. The copies have the labels of the diverted HTTPRoute, except the ones of Okteto, Kubernetes, Helm and Argo CD, so a policy that selects HTTPRoutes by label applies to them if it's also deployed in the Overlay Namespace.
+- The first time an Overlay Namespace diverts a service, the divert proxies of the Shared Namespace close the connections that their pods have open to that service, so the next requests are routed by the divert header. Clients that reuse connections reconnect. It doesn't happen again for the next Overlay Namespaces that divert the same service.
+
+#### Divert Proxy Resources
+
+The divert proxy uses about 10Mi of memory, and up to 15Mi more in pods that call services diverted by many Overlay Namespaces. Its CPU usage grows with the requests that the pod sends to diverted services. The defaults fit most pods, and you can change them in your Okteto Helm values:
+
+```yaml
+divert:
+  proxy:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 500m
+        memory: 128Mi
+```
+
+The resources apply to the pods created after the change.
+
+#### Divert Proxy Upgrades
+
+The divert proxy of a pod is the one of the Okteto version that was installed when the pod was created. Upgrading Okteto doesn't restart the pods of your Shared Namespaces: they keep their divert proxy, which keeps working with the new version, and get the new one the next time they are created. To update them right after an upgrade, redeploy the application or restart its workloads.
+
+The image of the divert proxy is the Okteto backend image. If you mirror the Okteto images in a private registry, keep the image of the previous version while pods use it: a pod that is rescheduled pulls it again.
+
+The divert proxy gets its routing rules from the divert controller over TLS. Okteto creates the certificate authority of that connection in the `<release-name>-divert-ca` Secret of the Okteto namespace the first time it's needed, and the divert proxies trust it from the moment their pod is created. Don't delete that Secret. If it's deleted, Okteto creates a new certificate authority, and the pods created before stop receiving new routing rules until they are restarted.
 
 Gateway API is the default driver, so developers don't set any driver in their Okteto Manifest.
 
