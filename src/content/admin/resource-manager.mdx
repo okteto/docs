@@ -21,12 +21,33 @@ Requests set by hand are easy to get wrong: too high, and your nodes fill up wit
 The Resource Manager runs as a CronJob, every 5 minutes by default. On each run:
 
 1. **Data Collection**: It queries the Kubernetes Metrics Server for the CPU and memory usage of every pod that Okteto manages.
-1. **Average Calculation**: It calculates the average CPU and memory usage of each container family (grouped by application environment, controller name, and container name).
-1. **Recommendation Generation**: It generates the recommended requests for each container family: its average usage, multiplied by a correction factor (`1.1` by default).
+1. **Usage Calculation**: It calculates the usage of each container family (grouped by application environment, controller name, and container name): the average CPU usage of its containers, and the highest memory usage among them.
+1. **Recommendation Generation**: It updates the recommended requests for each container family from that usage, multiplied by a correction factor (`1.1` by default).
 
-In **Automatic** mode, Okteto applies the recommended requests to every new pod it creates, unless the pod is [excluded from the Resource Manager](#excluding-resources).
+In **Automatic** mode, Okteto applies the recommended requests to every new pod it creates, unless the pod is [excluded from the Resource Manager](#excluding-resources). It only changes requests, never limits, and a request never exceeds the container's limit.
 
-The Resource Manager stores only a running average for each container family, in Redis (with persistence disabled). It doesn't keep any history. If Redis is cleared, the next run calculates the averages again.
+A container family doesn't include the Namespace, so every Namespace that runs the same application environment shares its recommendations. A new Preview Environment starts with the requests learned from the other environments of the same repository.
+
+The Resource Manager stores only the current recommendation for each container family, in Redis (with persistence disabled). It doesn't keep any history. If Redis is cleared, the next run calculates the recommendations again.
+
+### CPU and Memory Recommendations
+
+CPU and memory follow different rules, because a container that needs more CPU than it requests only slows down, while a container that needs more memory than its node has left gets killed.
+
+| | When the usage is above the recommendation | When the usage is below the recommendation |
+|---|---|---|
+| **CPU** | The recommendation rises gradually (`recommendations.weight`) | The recommendation drops slowly (`recommendations.decreaseWeight`) |
+| **Memory** | The recommendation rises to the usage right away | The recommendation drops slowly (`recommendations.decreaseWeight`) |
+
+With the default settings, a recommendation that's above the usage loses half of the difference every 24 hours. A peak of memory usage, such as the one of a nightly job or of a test suite, still counts for the pods you deploy during the following days.
+
+### Out-of-Memory Containers
+
+Usage data misses the memory that a container needed and didn't get. When a container is killed because it ran out of memory (`OOMKilled`), or its pod is evicted because the node ran out of memory, the next run of the Resource Manager raises the memory recommendation of its container family, so that new pods request 1.5 times the memory request of the container that was killed. For an evicted pod, it also takes into account the memory that the container was using when it was evicted. A container that keeps running out of memory gets a higher request each time its pods are created again, up to its memory limit.
+
+The Resource Manager looks at the containers that ran out of memory during the last 24 hours, and it skips the pods [excluded from the Resource Manager](#excluding-resources). New requests apply to new pods: redeploy the application environment or restart the component to get them.
+
+The Okteto UI shows these containers too. See [Out-of-Memory Containers in the Okteto UI](application-environments/kubeconfig.mdx#out-of-memory-containers).
 
 ## Configuring the Resource Manager
 
@@ -44,11 +65,42 @@ The options appear only when the Resource Manager is installed.
 
 ### Helm Settings
 
-The `resourceManager` section of your Helm configuration sets how often the Resource Manager runs (`schedule`), the correction factor (`recommendations.correction`), and the minimum CPU and memory requests it sets (`recommendations.min`). See the [`resourceManager` reference](self-hosted/helm-configuration.mdx#resourcemanager) for every setting and its default value.
+The `resourceManager` section of your Helm configuration sets how often the Resource Manager runs (`schedule`), the correction factor (`recommendations.correction`), how fast recommendations rise and drop (`recommendations.weight` and `recommendations.decreaseWeight`), and the minimum CPU and memory requests it sets (`recommendations.min`). See the [`resourceManager` reference](self-hosted/helm-configuration.mdx#resourcemanager) for every setting and its default value.
 
 ## Resource Metrics
 
 The Resource Manager adds a **Metrics** tab to the Namespace view of the Okteto UI, with the CPU and memory usage of your workloads next to their requests. The tab is available for Deployments, StatefulSets, Jobs, CronJobs, and Pods.
+
+## Keeping Your Requests as Minimums
+
+To let the Resource Manager raise the requests of a component but never set them lower than the ones you define, add the annotation `dev.okteto.com/resource-manager` with the value `min` to its pod's metadata. It applies to the CPU and memory requests of every container of the pod: each one gets the higher of the request in your manifest and the Resource Manager's recommendation. A container without requests in your manifest gets the recommendation.
+
+Example of a Kubernetes manifest:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-world
+spec:
+  selector:
+    matchLabels:
+      app: hello-world
+  template:
+    metadata:
+      annotations:
+        dev.okteto.com/resource-manager: "min"
+    spec:
+      containers:
+        - name: hello-world
+          image: nginx:1.29
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+```
+
+In this example, the `hello-world` container never requests less than `100m` of CPU and `512Mi` of memory, and it requests more when the Resource Manager recommends it.
 
 ## Excluding Resources
 
