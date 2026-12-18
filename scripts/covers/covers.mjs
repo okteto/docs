@@ -885,13 +885,21 @@ const covers = [
 
   {
     out: post(MTLS),
-    alt: 'A client and a server in a Kubernetes cluster talk over a connection that is encrypted and authenticated on both sides',
+    alt: 'Kubernetes issues a certificate to a client and to a server. The two talk over a locked connection, and an attacker who watches it is blocked',
     svg: (() => {
-      const service = (cx, label) => box(cx - 90, 220, 180, 180, { color: C.teal }) + icon('box', cx, 310, 92) + text(label, cx, 448, 34);
-      return box(150, 130, 900, 400, { color: C.blue, dashed: true }) + logo('kubernetes', 600, 130, 96)
-        + service(330, 'client') + service(870, 'server')
-        + arrow(444, 310, 756, 310, { both: true })
-        + circle(600, 310, 62) + icon('lock', 600, 310, 64);
+      const pod = (cx, label) => box(cx - 85, 235, 170, 170, { color: C.teal }) + icon('box', cx, 320, 88) + text(label, cx, 452, 34);
+      // Kubernetes issues a certificate to each side.
+      const issue = (cx, edge, badge) => curve(`M${edge} 110 H${cx} V200`) + arrow(cx, 200, cx, 219)
+        + circle(badge, 110, 38) + icon('file-badge', badge, 110, 42);
+      return logo('kubernetes', 600, 110, 104)
+        + issue(300, 536, 430) + issue(900, 664, 770)
+        + pod(300, 'client') + pod(900, 'server')
+        + arrow(401, 320, 799, 320, { both: true })
+        + circle(600, 320, 58) + icon('lock', 600, 320, 60)
+        // The attacker watches the connection and gets nothing.
+        + arrow(600, 440, 600, 394, { color: C.red, dashed: true, head: false })
+        + circle(600, 486, 42, { color: C.red }) + icon('eye', 600, 486, 46, C.red)
+        + text('attacker', 600, 574, 32, { color: C.red });
     })(),
   },
   // The four diagrams of the mutual TLS post.
