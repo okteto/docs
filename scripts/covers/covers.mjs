@@ -295,7 +295,7 @@ function scaleFeatures(x, y0, width) {
 }
 
 // The diagrams of the mutual TLS post: cards with a title and a line under
-// it, teal for workloads, blue for Kubernetes, and gray for the rest. Four of
+// it, teal for workloads, blue for Kubernetes, and gray for the rest. Three of
 // them are a column of cards with the same sizes, joined by short arrows.
 const MTLS = '2026-12-18-kubernetes-mutual-tls';
 const CARD = { width: 520, height: 92, gap: 60 };
@@ -890,7 +890,7 @@ const covers = [
         + circle(600, 310, 62) + icon('lock', 600, 310, 64);
     })(),
   },
-  // The five diagrams of the mutual TLS post.
+  // The four diagrams of the mutual TLS post.
   {
     out: figure(MTLS, 'pieces'),
     background: 'white',
@@ -912,17 +912,6 @@ const covers = [
       });
       return out;
     },
-  },
-  {
-    out: figure(MTLS, 'bound-token'),
-    background: 'white',
-    alt: 'The kubelet requests and refreshes the token and writes it to a file in the client. The client sends it to the server over TLS, and the server asks the API server, with a TokenReview, whether the token is valid for its audience',
-    svg: () => chain([
-      ['kubelet', 'requests and refreshes the token', C.blue],
-      ['Client', 'token file', C.teal],
-      ['Server', null, C.teal],
-      ['API server', 'TokenReview', C.blue],
-    ], ['writes', 'TLS + token', 'is this token valid for my audience?'], 41),
   },
   {
     out: figure(MTLS, 'cluster-trust-bundle'),

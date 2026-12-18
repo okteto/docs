@@ -1,6 +1,6 @@
 ---
 title: "Mutual TLS Between Services in Kubernetes: From the Service Mesh to Pod Certificates"
-description: "What Kubernetes gives you to set up mutual TLS between services, release by release: bound ServiceAccount tokens, ClusterTrustBundles, Pod Certificates, and the serving signer of 1.38."
+description: "What Kubernetes gives you to set up mutual TLS between services, release by release: ClusterTrustBundles, Pod Certificates, and the serving signer of 1.38."
 slug: kubernetes-mutual-tls
 date: 2026-12-18
 authors: ["pablo-chico-de-guzman"]
@@ -62,34 +62,11 @@ So there's a second way: do it in your own code, with what Kubernetes gives you.
 
 | Release | What it added | Piece |
 |---------|---------------|-------|
-| 1.20 to 1.22 | Bound ServiceAccount tokens, with an audience and an expiration | A client identity without a client certificate |
 | 1.33 (beta), 1.37 (stable) | ClusterTrustBundle | 4, and half of 5 |
 | 1.35 (beta), 1.37 (stable) | Pod Certificates | 2, 3, and the other half of 5 |
 | 1.38 (alpha) | A built-in signer for serving certificates | 1 |
 
-### Bound ServiceAccount Tokens (1.20 to 1.22)
-
-Before certificates, Kubernetes solved the identity of the client another way. Since 1.20, a pod can ask for a token for one audience, with an expiration, through a projected volume. Since 1.22, the default token of every pod works the same way:
-
-```yaml
-volumes:
-  - name: token
-    projected:
-      sources:
-        - serviceAccountToken:
-            audience: orders-api
-            expirationSeconds: 3600
-            path: token
-```
-
-![The kubelet requests and refreshes the token and writes it to a file in the client. The client sends it to the server over TLS, and the server asks the API server, with a TokenReview, whether the token is valid for its audience](./img/bound-token.webp)
-
-- **What Kubernetes does:** the kubelet requests the token, writes it to a file, and replaces it before it expires. The token is bound to the pod, so it stops working when the pod is deleted. The server validates it with the `TokenReview` API, and gets the namespace and the ServiceAccount of the client.
-- **What's left to you:** the TLS of the server (pieces 1, 2, and 4), and sending the token in each request.
-
-Later releases closed the gaps around it: since 1.24, Kubernetes no longer creates a long-lived token Secret for each ServiceAccount, and since 1.33 a token can be bound to a node.
-
-Server TLS plus a bound token isn't mutual TLS, but it authenticates both sides, and it works on every cluster you'll find today. For many calls, it's enough.
+On clusters older than 1.37, the client proves who it is with a bound ServiceAccount token instead of a certificate. The kubelet writes a short-lived token for one audience to a file, the client sends it over the TLS of the server, and the server validates it with the `TokenReview` API. That isn't mutual TLS, but it authenticates both sides, and it works on every cluster you'll find today.
 
 ### ClusterTrustBundle (Beta in 1.33, Stable in 1.37)
 
