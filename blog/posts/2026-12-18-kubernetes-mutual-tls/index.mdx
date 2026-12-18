@@ -72,6 +72,8 @@ On clusters older than 1.37, the client proves who it is with a bound ServiceAcc
 
 A `ClusterTrustBundle` is a cluster-scoped object that holds CA certificates. Any pod, in any namespace, mounts it with a projected volume:
 
+<div className="code-with-diagram">
+
 ```yaml
 volumes:
   - name: ca
@@ -85,12 +87,16 @@ volumes:
 
 ![A signer or an operator writes the CA certificates to a ClusterTrustBundle, a cluster-scoped object. The kubelet on each node keeps the ca.crt file up to date in a pod in namespace A and in a pod in namespace B](./img/cluster-trust-bundle.webp)
 
+</div>
+
 - **What Kubernetes does:** it distributes the trust bundle (piece 4). Every ServiceAccount can read every ClusterTrustBundle by default, so there's no copying of ConfigMaps between namespaces. When the bundle changes, the kubelet updates the file, so you can rotate a CA by publishing the new one next to the old one.
 - **What's left to you:** your application has to reload the file, with inotify or by polling.
 
 ### Pod Certificates (Beta in 1.35, Stable in 1.37)
 
 With a `podCertificate` source, a pod gets a key and a certificate as files:
+
+<div className="code-with-diagram code-right">
 
 ```yaml
 volumes:
@@ -105,6 +111,8 @@ volumes:
 
 ![The kubelet generates the key and creates a PodCertificateRequest with the pod, the ServiceAccount, the node, and the public key. A signer controller, yours or third-party, issues the certificate. The kubelet gets the certificate chain, and writes and renews the credentials.pem file of the pod](./img/pod-certificate.webp)
 
+</div>
+
 - **What Kubernetes does:** the kubelet generates the private key on the node, creates a `PodCertificateRequest` with the identity of the pod, writes the key and the certificate chain to one file, and asks for a new certificate before the current one expires (pieces 2, 3, and 5). The private key never leaves the node, and no Secret holds it.
 - **What's left to you:** the signer. Kubernetes 1.37 ships the API, but no signer that issues certificates for your workloads, so you run a controller that answers those requests. Certificates last 24 hours by default, and up to 91 days.
 
@@ -113,6 +121,8 @@ The same volume works for the server and for the client, so on 1.37 mutual TLS i
 ### A Built-in Signer for Services (Alpha in 1.38)
 
 Kubernetes 1.38 starts filling that gap. The `kubernetes.io/service-serving` signer ([KEP-6283](https://www.kubernetes.dev/resources/keps/6283/)) runs in the kube-controller-manager and issues serving certificates for the Services that select a pod:
+
+<div className="code-with-diagram">
 
 ```yaml
 volumes:
@@ -128,6 +138,8 @@ volumes:
 ```
 
 ![The server pod asks for the names of its Services with a PodCertificateRequest. The service-serving signer of the kube-controller-manager issues a certificate for orders.shop.svc, and publishes its CA as a ClusterTrustBundle that the client pod mounts as ca.crt](./img/service-serving-signer.webp)
+
+</div>
 
 - **What Kubernetes does:** it's the CA (piece 1) for serving certificates. It checks that the Service selects the pod before it puts the Service's DNS names in the certificate, and it publishes its CA as a ClusterTrustBundle.
 - **What's left to you:** the identity of the client. The signer only issues serving certificates, so the client still authenticates with a bound token, or with a certificate from your own signer.
