@@ -1,0 +1,166 @@
+---
+title: "Kubernetes Pod Certificates: Mutual TLS Without a Service Mesh"
+description: "What Kubernetes gives you to set up mutual TLS between services, release by release: ClusterTrustBundles, Pod Certificates, and the serving signer of 1.38."
+slug: kubernetes-mutual-tls
+date: 2026-12-18
+authors: ["pablo-chico-de-guzman"]
+tags: ["kubernetes", "security", "ai-agents"]
+image: ./img/cover.jpg
+image_alt: "Kubernetes issues a certificate to a client and to a server. The two talk over a locked connection, and an attacker who watches it is blocked"
+---
+
+Coding agents made security matter more than ever, because attackers use them too. So platform teams now design for the case where an attacker is already inside the cluster, with a compromised pod, a node, or a stolen credential. That's zero trust: no call is trusted because of where it comes from.
+
+{/* truncate */}
+
+What the attacker finds matters. In most clusters, services talk to each other in plain text and trust whatever reaches them. An attacker who can capture packets on a node, or on the network between nodes, reads every request: tokens, session cookies, customer data. And any pod can call a service and claim to be any client.
+
+Mutual TLS between services closes both gaps: the traffic is encrypted, and each side of a call proves who it is. It's one layer of several, next to sandboxes, RBAC on the Kubernetes API, network policies, and short-lived credentials. It's also the one that most clusters are missing.
+
+A service mesh gives you that for every call. You can also build it yourself for the calls that matter, and Kubernetes has been adding the pieces, release after release. Here is what each release gives you, and what's still yours to write.
+
+## Why Mutual TLS Between Services
+
+A network policy says which pods can open a connection. It doesn't encrypt anything, and it doesn't say who is on the other end:
+
+- **Sniffing.** The packets between two pods cross the network stack of their nodes, and the network between them. With root on a node, an attacker captures the traffic of every pod on it. From the network between nodes, they capture whatever your network plugin doesn't encrypt.
+- **Impersonation.** A plain connection doesn't prove who is on either end. The server sees a source IP, not an identity, and that IP belongs to another pod a minute later. So a compromised pod can call the server and claim to be any client, and the client trusts whatever answers at the Service name.
+
+With mutual TLS (mTLS), both sides present a certificate:
+
+- The client knows it's talking to the real server, not to a pod that took its name.
+- The server knows which workload is calling, and can decide what that workload may do.
+- The traffic is encrypted between the two pods.
+
+That's what limits the damage when an attacker is already inside: what they capture is encrypted, and what they can call is limited to what the identity they compromised is allowed to do.
+
+## The Pieces You Need
+
+![A certificate authority issues a client certificate to the client and a serving certificate to the server. Each one verifies the other with the trust bundle, and the two talk over mutual TLS, with rotation and authorization](./img/pieces.webp)
+
+1. **A certificate authority (CA)**, or signer, that signs the certificates with a private key nobody else can access.
+2. **A serving certificate** for the server, with the DNS names of its Service.
+3. **A certificate for the client**, with its identity.
+4. **A trust bundle** on both sides: the CA certificates to verify the other end. It has to reach every client, and they're often in other namespaces.
+5. **Rotation** for all of the above, without restarting pods.
+6. **Authorization**: the server maps the identity in the certificate to what it's allowed to do.
+
+Issuing a certificate once is the easy part. Most homegrown setups break on pieces 4 and 5: getting the CA to pods in other namespaces, and replacing it later.
+
+## The Automatic Way: A Service Mesh
+
+A mesh takes the six pieces out of your applications:
+
+- [**Istio**](https://istio.io/latest/docs/concepts/security/) gives every workload a certificate with its ServiceAccount as identity and rotates it. It does the handshake in a sidecar, or in a proxy per node in ambient mode, and it has policies for authorization.
+- [**Linkerd**](https://linkerd.io/2/features/automatic-mtls/) turns on mutual TLS by default for the TCP traffic between meshed pods. Each certificate is bound to the ServiceAccount of its pod, expires after 24 hours, and is rotated automatically.
+
+If you run a mesh, use it: it covers every call between meshed pods, not only the ones you thought of. By default, Istio and Linkerd also accept plain text from pods outside the mesh, until you require mutual TLS with a policy. The cost is a component on the path of all your traffic, which someone has to operate and upgrade. If you ship software to other people's clusters, you can't assume it's there. And some calls happen before the mesh is ready, or come from pods the mesh doesn't inject.
+
+So there's a second way: do it in your own code, with what Kubernetes gives you.
+
+## What Kubernetes Gives You, Release by Release
+
+| Release | What it added | Piece |
+|---------|---------------|-------|
+| 1.33 (beta), 1.37 (stable) | ClusterTrustBundle | 4, and half of 5 |
+| 1.35 (beta), 1.37 (stable) | Pod Certificates | 2, 3, and the other half of 5 |
+| 1.38 (alpha) | A built-in signer for serving certificates | 1 |
+
+On clusters older than 1.37, the client proves who it is with a bound ServiceAccount token instead of a certificate. The kubelet writes a short-lived token for one audience to a file, the client sends it over the TLS of the server, and the server validates it with the `TokenReview` API. That isn't mutual TLS, but it authenticates both sides, and it works on every cluster you'll find today.
+
+### ClusterTrustBundle (Beta in 1.33, Stable in 1.37)
+
+A `ClusterTrustBundle` is a cluster-scoped object that holds CA certificates. Any pod, in any namespace, mounts it with a projected volume:
+
+<div className="code-with-diagram">
+
+```yaml
+volumes:
+  - name: ca
+    projected:
+      sources:
+        - clusterTrustBundle:
+            signerName: example.com/my-signer
+            labelSelector: {}
+            path: ca.crt
+```
+
+![A signer or an operator writes the CA certificates to a ClusterTrustBundle, a cluster-scoped object. The kubelet on each node keeps the ca.crt file up to date in a pod in namespace A and in a pod in namespace B](./img/cluster-trust-bundle.webp)
+
+</div>
+
+- **What Kubernetes does:** it distributes the trust bundle (piece 4). Every ServiceAccount can read every ClusterTrustBundle by default, so there's no copying of ConfigMaps between namespaces. When the bundle changes, the kubelet updates the file, so you can rotate a CA by publishing the new one next to the old one.
+- **What's left to you:** your application has to reload the file, with inotify or by polling.
+
+### Pod Certificates (Beta in 1.35, Stable in 1.37)
+
+With a `podCertificate` source, a pod gets a key and a certificate as files:
+
+<div className="code-with-diagram code-right">
+
+```yaml
+volumes:
+  - name: tls
+    projected:
+      sources:
+        - podCertificate:
+            signerName: example.com/my-signer
+            keyType: ED25519
+            credentialBundlePath: credentials.pem
+```
+
+![The kubelet generates the key and creates a PodCertificateRequest with the pod, the ServiceAccount, the node, and the public key. A signer controller, yours or third-party, issues the certificate. The kubelet gets the certificate chain, and writes and renews the credentials.pem file of the pod](./img/pod-certificate.webp)
+
+</div>
+
+- **What Kubernetes does:** the kubelet generates the private key on the node, creates a `PodCertificateRequest` with the identity of the pod, writes the key and the certificate chain to one file, and asks for a new certificate before the current one expires (pieces 2, 3, and 5). The private key never leaves the node, and no Secret holds it.
+- **What's left to you:** the signer. Kubernetes 1.37 ships the API, but no signer that issues certificates for your workloads, so you run a controller that answers those requests. Certificates last 24 hours by default, and up to 91 days.
+
+The same volume works for the server and for the client, so on 1.37 mutual TLS is two projected volumes per pod, plus a signer.
+
+### A Built-in Signer for Services (Alpha in 1.38)
+
+Kubernetes 1.38 starts filling that gap. The `kubernetes.io/service-serving` signer ([KEP-6283](https://www.kubernetes.dev/resources/keps/6283/)) runs in the kube-controller-manager and issues serving certificates for the Services that select a pod:
+
+<div className="code-with-diagram">
+
+```yaml
+volumes:
+  - name: tls
+    projected:
+      sources:
+        - podCertificate:
+            signerName: kubernetes.io/service-serving
+            keyType: ED25519
+            credentialBundlePath: credentials.pem
+            userAnnotations:
+              kubernetes.io/service-names: orders
+```
+
+![The server pod asks for the names of its Services with a PodCertificateRequest. The service-serving signer of the kube-controller-manager issues a certificate for orders.shop.svc, and publishes its CA as a ClusterTrustBundle that the client pod mounts as ca.crt](./img/service-serving-signer.webp)
+
+</div>
+
+- **What Kubernetes does:** it's the CA (piece 1) for serving certificates. It checks that the Service selects the pod before it puts the Service's DNS names in the certificate, and it publishes its CA as a ClusterTrustBundle.
+- **What's left to you:** the identity of the client. The signer only issues serving certificates, so the client still authenticates with a bound token, or with a certificate from your own signer.
+
+It's alpha, behind the `KubeServingCertificatesSigner` feature gate, which is off by default, so managed clusters won't have it for a while.
+
+## Which One to Pick Today
+
+| Your situation | Pick |
+|----------------|------|
+| You control the cluster and already run a mesh | Keep using it |
+| You need mTLS for a few calls, on 1.37 or later | Pod Certificates with your own signer, and a ClusterTrustBundle for the CA |
+| You ship software to clusters older than 1.37 | Serving certificate from your own CA, and bound ServiceAccount tokens for the client |
+| You can enable alpha features | Try `kubernetes.io/service-serving` on 1.38 |
+
+## What's Next
+
+The proposals show where Kubernetes is going:
+
+- **The serving signer in beta.** [KEP-6283](https://www.kubernetes.dev/resources/keps/6283/) turns the feature gate on by default when it reaches beta. That's when managed clusters will start to have it.
+- **A signer for client certificates.** The [API reference](https://kubernetes.io/docs/reference/kubernetes-api/certificates/pod-certificate-request-v1/) documents a `kubernetes.io/kube-apiserver-client-pod` signer, for client certificates that the API server understands. It isn't implemented yet.
+- **More uses of short-lived credentials in the control plane.** In 1.38, also in alpha, the API server can authenticate to admission webhooks with a short-lived ServiceAccount token.
+
+Standardizing mutual TLS between pods is [out of scope for core Kubernetes](https://www.kubernetes.dev/resources/keps/4317/). Kubernetes gives you the pieces: the identity of the pod, the delivery of keys and certificates, the distribution of trust, and soon a CA for your Services. Deciding which workload can call which one stays with you, or with your mesh.
