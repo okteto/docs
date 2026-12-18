@@ -32,7 +32,7 @@ With mutual TLS (mTLS), both sides present a certificate:
 - The server knows which workload is calling, and can decide what that workload may do.
 - The traffic is encrypted between the two pods.
 
-That's what limits the damage when an attacker is already inside: what they capture is encrypted, and what they can call depends on an identity they don't have.
+That's what limits the damage when an attacker is already inside: what they capture is encrypted, and what they can call is limited to what the identity they compromised is allowed to do.
 
 ## The Pieces You Need
 
@@ -54,7 +54,7 @@ A mesh takes the six pieces out of your applications:
 - [**Istio**](https://istio.io/latest/docs/concepts/security/) gives every workload a certificate with its ServiceAccount as identity and rotates it. It does the handshake in a sidecar, or in a proxy per node in ambient mode, and it has policies for authorization.
 - [**Linkerd**](https://linkerd.io/2/features/automatic-mtls/) turns on mutual TLS by default for the TCP traffic between meshed pods. Each certificate is bound to the ServiceAccount of its pod, expires after 24 hours, and is rotated automatically.
 
-If you run a mesh, use it: it covers every call, not only the ones you thought of. The cost is a component on the path of all your traffic, which someone has to operate and upgrade. If you ship software to other people's clusters, you can't assume it's there. And some calls happen before the mesh is ready, or come from pods the mesh doesn't inject.
+If you run a mesh, use it: it covers every call between meshed pods, not only the ones you thought of. By default, Istio and Linkerd also accept plain text from pods outside the mesh, until you require mutual TLS with a policy. The cost is a component on the path of all your traffic, which someone has to operate and upgrade. If you ship software to other people's clusters, you can't assume it's there. And some calls happen before the mesh is ready, or come from pods the mesh doesn't inject.
 
 So there's a second way: do it in your own code, with what Kubernetes gives you.
 
@@ -105,7 +105,7 @@ volumes:
       sources:
         - podCertificate:
             signerName: example.com/my-signer
-            keyType: ECDSAP256
+            keyType: ED25519
             credentialBundlePath: credentials.pem
 ```
 
@@ -131,7 +131,7 @@ volumes:
       sources:
         - podCertificate:
             signerName: kubernetes.io/service-serving
-            keyType: ECDSAP256
+            keyType: ED25519
             credentialBundlePath: credentials.pem
             userAnnotations:
               kubernetes.io/service-names: orders
