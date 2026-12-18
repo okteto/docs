@@ -894,14 +894,14 @@ const covers = [
   {
     out: figure(MTLS, 'pieces'),
     background: 'white',
-    alt: 'A certificate authority issues a client certificate to the client workload and a serving certificate to the server workload. Each workload verifies the other one with the trust bundle, and the two talk over mutual TLS, with rotation and authorization',
+    alt: 'A certificate authority issues a client certificate to the client and a serving certificate to the server. Each one verifies the other with the trust bundle, and the two talk over mutual TLS, with rotation and authorization',
     svg: () => {
       const left = 235;
       const right = 965;
       let out = card(600, 86, CARD.width, '1. Certificate authority (signer)', null, { color: C.dim })
         + card(600, 544, CARD.width, '4. Trust bundle (CA certificates)', null, { color: C.dim })
-        + card(left, 315, 410, 'Client workload', '3. client certificate and key', { color: C.teal })
-        + card(right, 315, 410, 'Server workload', '2. serving certificate and key', { color: C.teal });
+        + card(left, 315, 410, 'Client', '3. client certificate and key', { color: C.teal })
+        + card(right, 315, 410, 'Server', '2. serving certificate and key', { color: C.teal });
       out += arrow(452, 315, 748, 315, { both: true }) + text('mutual TLS', 600, 297, 26, { color: C.teal })
         + text('5. rotation', 600, 352, 22, { color: C.dim }) + text('6. authorization', 600, 382, 22, { color: C.dim });
       [[left, 330, 18, 'start'], [right, 870, -18, 'end']].forEach(([x, edge, offset, anchor], i) => {
@@ -916,11 +916,11 @@ const covers = [
   {
     out: figure(MTLS, 'bound-token'),
     background: 'white',
-    alt: 'The kubelet requests and refreshes the token and writes it to a file in the client workload. The client sends it to the server workload over TLS, and the server asks the API server, with a TokenReview, whether the token is valid for its audience',
+    alt: 'The kubelet requests and refreshes the token and writes it to a file in the client. The client sends it to the server over TLS, and the server asks the API server, with a TokenReview, whether the token is valid for its audience',
     svg: () => chain([
       ['kubelet', 'requests and refreshes the token', C.blue],
-      ['Client workload', 'token file', C.teal],
-      ['Server workload', null, C.teal],
+      ['Client', 'token file', C.teal],
+      ['Server', null, C.teal],
       ['API server', 'TokenReview', C.blue],
     ], ['writes', 'TLS + token', 'is this token valid for my audience?'], 41),
   },

@@ -36,11 +36,11 @@ That's what limits the damage when an attacker is already inside: what they capt
 
 ## The Pieces You Need
 
-![A certificate authority issues a client certificate to the client workload and a serving certificate to the server workload. Each workload verifies the other one with the trust bundle, and the two talk over mutual TLS, with rotation and authorization](./img/pieces.webp)
+![A certificate authority issues a client certificate to the client and a serving certificate to the server. Each one verifies the other with the trust bundle, and the two talk over mutual TLS, with rotation and authorization](./img/pieces.webp)
 
 1. **A certificate authority (CA)**, or signer, that issues certificates and that nobody else can use.
 2. **A serving certificate** for the server, with the DNS names of its Service.
-3. **A client certificate** for the caller, with its identity.
+3. **A client certificate** for the client, with its identity.
 4. **A trust bundle** on both sides: the CA certificates to verify the other end. The client is often in another namespace.
 5. **Rotation** for all of the above, without restarting pods.
 6. **Authorization**: the server maps the identity in the certificate to what it's allowed to do.
@@ -83,9 +83,9 @@ volumes:
             path: token
 ```
 
-![The kubelet requests and refreshes the token and writes it to a file in the client workload. The client sends it to the server workload over TLS, and the server asks the API server, with a TokenReview, whether the token is valid for its audience](./img/bound-token.webp)
+![The kubelet requests and refreshes the token and writes it to a file in the client. The client sends it to the server over TLS, and the server asks the API server, with a TokenReview, whether the token is valid for its audience](./img/bound-token.webp)
 
-- **What Kubernetes does:** the kubelet requests the token, writes it to a file, and replaces it before it expires. The token is bound to the pod, so it stops working when the pod is deleted. The server validates it with the `TokenReview` API, and gets the namespace and the ServiceAccount of the caller.
+- **What Kubernetes does:** the kubelet requests the token, writes it to a file, and replaces it before it expires. The token is bound to the pod, so it stops working when the pod is deleted. The server validates it with the `TokenReview` API, and gets the namespace and the ServiceAccount of the client.
 - **What's left to you:** the TLS of the server (pieces 1, 2, and 4), and sending the token in each request.
 
 Later releases closed the gaps around it: since 1.24, Kubernetes no longer creates a long-lived token Secret for each ServiceAccount, and since 1.33 a token can be bound to a node.
@@ -154,7 +154,7 @@ volumes:
 ![The server pod asks for the names of its Services with a PodCertificateRequest. The service-serving signer of the kube-controller-manager issues a certificate for orders.shop.svc, and publishes its CA as a ClusterTrustBundle that the client pod mounts as ca.crt](./img/service-serving-signer.webp)
 
 - **What Kubernetes does:** it's the CA (piece 1) for serving certificates. It checks that the Service selects the pod before it puts the Service's DNS names in the certificate, and it publishes its CA as a ClusterTrustBundle.
-- **What's left to you:** the identity of the client. The signer only issues serving certificates, so the caller still authenticates with a bound token, or with a certificate from your own signer.
+- **What's left to you:** the identity of the client. The signer only issues serving certificates, so the client still authenticates with a bound token, or with a certificate from your own signer.
 
 It's alpha, behind the `KubeServingCertificatesSigner` feature gate, which is off by default, so managed clusters won't have it for a while.
 
