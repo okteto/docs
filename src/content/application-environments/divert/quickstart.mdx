@@ -1,0 +1,165 @@
+---
+title: Getting Started with Divert
+description: Deploy a sample application in a Shared Namespace, deploy one of its subsystems in an Overlay Namespace, and route requests between them with Divert.
+sidebar_label: Quickstart
+id: quickstart
+---
+
+Divert routes the requests that carry your divert header to the services you deploy in an Overlay Namespace, and every other request to a Shared Namespace. This quickstart takes a sample application through both: you deploy the whole application in a Shared Namespace, deploy one of its subsystems in an Overlay Namespace, and send requests to each of them through the same host. It uses the Gateway API driver, the default.
+
+[Messages](https://github.com/okteto/messages) is a small application that sends messages and charges them to an account. It has three subsystems. Each one owns its services, its database, and its queue, and they share one host, `messages-<namespace>`, where each path leads to one subsystem:
+
+| Subsystem | Services | Path |
+|---|---|---|
+| `frontend` | `frontend`, the web page of the application | `/` |
+| `delivery` | `delivery-api`, `delivery-worker`, a PostgreSQL database, and a RabbitMQ queue | `/v2/messages` |
+| `accounts` | `accounts-api`, `accounts-grpc`, and a PostgreSQL database | `/v2/accounts` |
+
+When you send a message, `delivery-api` publishes it to RabbitMQ and `delivery-worker` consumes it. Both call `accounts-grpc` over gRPC, to authorize the message and to charge it.
+
+## Prerequisites
+
+- [Install the Okteto CLI](get-started/install-okteto-cli.mdx) and configure it for your Okteto instance.
+- Your Okteto instance serves application endpoints with Gateway API: Messages exposes its services with [HTTPRoutes](application-environments/endpoints/httproutes.mdx). On Self-Hosted instances, an Admin sets it up with [Configure Divert in Your Cluster](self-hosted/install/divert/index.mdx).
+- Install `kubectl`, and run `okteto kubeconfig` to configure it for your Okteto instance.
+
+Clone Messages and move into its folder. You run every command of this quickstart from there:
+
+```bash
+git clone https://github.com/okteto/messages
+cd messages
+```
+
+## Shared Namespace
+
+The Shared Namespace runs the whole application. Create it, enable the divert proxy in it, and deploy the application:
+
+```bash
+okteto namespace create staging
+kubectl annotate namespace staging divert.okteto.com=true
+okteto deploy --wait
+```
+
+The `divert.okteto.com=true` annotation tells Okteto to inject the divert proxy, a sidecar, in every pod created in the namespace. The divert proxy routes the calls between services by their `baggage` header. Annotate the namespace before you deploy: a pod that is already running only gets the divert proxy when it's created again.
+
+`okteto deploy` uses the Okteto Manifest at the root of the repository, which deploys the three subsystems by deploying the Okteto Manifest of each one. The Okteto Manifest of each subsystem has a `divert` section, and the `--no-divert` flag ignores it, because the Shared Namespace runs the whole application:
+
+```yaml title="okteto.yaml"
+deploy:
+  commands:
+    - name: Deploy the accounts subsystem
+      command: okteto deploy -f accounts/okteto.yaml --wait --no-divert
+    - name: Deploy the delivery subsystem
+      command: okteto deploy -f delivery/okteto.yaml --wait --no-divert
+    - name: Deploy the frontend subsystem
+      command: okteto deploy -f frontend/okteto.yaml --wait --no-divert
+```
+
+The application is available at `https://messages-staging.<your-okteto-domain>`. Run `okteto endpoints` to see the endpoints of the namespace.
+
+### Pods Without the Divert Proxy
+
+A pod can override the annotation of its namespace with the same annotation in its pod template: `"false"` leaves the pod without the divert proxy, and `"true"` adds it in a namespace without the annotation. In Messages, the PostgreSQL databases and RabbitMQ set it to `"false"`:
+
+```yaml title="delivery/chart/templates/delivery-postgresql.yaml"
+      annotations:
+        # This pod makes no calls to other services, so it doesn't need the
+        # sidecar of Okteto Divert, even in a namespace that enables it.
+        divert.okteto.com: "false"
+```
+
+Do the same for your data stores, and for any other pod that makes no HTTP or gRPC calls to other services: the divert proxy has nothing to route there, and the pod runs with one container less.
+
+## Overlay Namespace
+
+An Overlay Namespace runs only the subsystem you change. Create a namespace named `cindy` and deploy the delivery subsystem in it, with its own Okteto Manifest:
+
+```bash
+okteto namespace create cindy
+okteto deploy -f delivery/okteto.yaml --wait
+```
+
+The `cindy` namespace now runs `delivery-api`, `delivery-worker`, and their own PostgreSQL and RabbitMQ. It doesn't run the frontend or the accounts subsystem.
+
+The `divert` section of that Okteto Manifest lists the services of the Shared Namespace that the subsystem replaces:
+
+```yaml title="delivery/okteto.yaml"
+deploy:
+  commands:
+    - name: Deploy the delivery subsystem
+      command: helm upgrade --install delivery chart --set image=${OKTETO_BUILD_DELIVERY_IMAGE}
+  divert:
+    services:
+      - name: delivery-api
+        namespace: ${SHARED_NAMESPACE:-staging}
+```
+
+Requests for `delivery-api` that carry the divert header of `cindy` go to the `delivery-api` of the `cindy` namespace. The Shared Namespace is `staging` unless you set another one, with `--var SHARED_NAMESPACE=<namespace>`.
+
+## Requests with and without the Divert Header
+
+Both namespaces are reached through the host of the Shared Namespace. Your divert header, `baggage: okteto-divert=cindy`, selects the Overlay Namespace.
+
+Without the header, the Shared Namespace serves the request. This command lists the messages in the delivery database of `staging`:
+
+```bash
+curl https://messages-staging.<your-okteto-domain>/v2/messages
+```
+
+With the header, the `delivery-api` of `cindy` serves the request, and lists the messages in the delivery database of `cindy`:
+
+```bash
+curl -H "baggage: okteto-divert=cindy" https://messages-staging.<your-okteto-domain>/v2/messages
+```
+
+Send a message with the header:
+
+```bash
+curl -X POST -H "baggage: okteto-divert=cindy" -H "Content-Type: application/json" \
+  -d '{"account_id": "business", "type": "photo"}' \
+  https://messages-staging.<your-okteto-domain>/v2/messages
+```
+
+Each service logs one line for each step of a message, with its name and its namespace. The logs show which namespace served each step:
+
+```bash
+kubectl logs deployment/delivery-api -n cindy
+kubectl logs deployment/delivery-worker -n cindy
+kubectl logs deployment/accounts-grpc -n staging
+```
+
+- `delivery-api` and `delivery-worker` log the message with `namespace=cindy`: your Overlay Namespace queued it and sent it.
+- `accounts-grpc` logs the authorization and the charge with `namespace=staging`: you didn't deploy the accounts subsystem, so the Shared Namespace serves those calls.
+
+The same message doesn't show up in `https://messages-staging.<your-okteto-domain>/v2/messages` without the header, because each namespace has its own delivery database.
+
+Every other path works the same way. `/v2/accounts` and `/` are served by the Shared Namespace with or without the header, because `cindy` doesn't run those subsystems. In a browser, use an extension that adds the header to your requests to open the application with your changes.
+
+### Header Propagation
+
+Every service of Messages forwards the `baggage` header to the gRPC calls it makes and to the messages it publishes, so the header reaches the last service of the chain. Your own services need to do the same, as described in [Header Propagation](application-environments/divert/header-propagation.mdx).
+
+### Databases and Queues
+
+Messages addresses the databases and queues that a subsystem owns with their namespace, such as `delivery-postgresql.cindy`. In an Overlay Namespace, a short name such as `delivery-postgresql` resolves to the Shared Namespace when the database is missing in yours, and your code would write to the shared database without any error. With the namespace in the address, the service fails to start instead. Keep short names for the services of other subsystems, such as `accounts-grpc`: that's what lets Divert route those calls.
+
+## Several Subsystems in One Overlay Namespace
+
+To change two subsystems at once, deploy both in the same Overlay Namespace. Add the accounts subsystem to `cindy`:
+
+```bash
+okteto deploy -f accounts/okteto.yaml --wait
+```
+
+`delivery-api` and `delivery-worker` call `accounts-grpc` by its service name. That name resolves to your Overlay Namespace first, and to the Shared Namespace when you didn't deploy the service. Your delivery subsystem now calls your accounts subsystem, and the Shared Namespace still serves the frontend. Each subsystem is deployed on its own, so you can add one to your Overlay Namespace, or redeploy it, without touching the other.
+
+## Cleanup
+
+Delete the two namespaces. This deletes everything deployed in them:
+
+```bash
+okteto namespace delete cindy
+okteto namespace delete staging
+```
+
+To use Divert with your own application, see [Shared Namespace](application-environments/divert/shared-namespace.mdx) and [Overlay Namespace](application-environments/divert/overlay-namespace.mdx).
