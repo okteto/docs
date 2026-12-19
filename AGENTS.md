@@ -150,6 +150,19 @@ Diagrams in the docs share these shapes. The `deploy-movies-app` and `environmen
    image_alt: "The Okteto logo plus the Argo logo"
    ```
 
+## Accessibility
+
+The docs, the tutorials, and the blog aim to meet the Web Content Accessibility Guidelines (WCAG) 2.2, level AA, in the light and the dark theme. Run `scripts/smoke-test/accessibility.mjs` on the pages you change (its header explains how), and check by hand what a tool can't:
+
+- **Contrast:** text needs 4.5:1 against its background, and 3:1 when it's 24px or more, or bold and 19px or more. The brand teals (`$green`, `$dark-green` in `src/styles/colors.scss`) don't reach it on white: they're for shapes and for the navy navbar. Teal text is `$link-green` in the light theme and `$link-green-on-dark` in the dark one, which is what `--ifm-color-primary` gives you. When you color text, or give a block a background, check it in both themes.
+- **Links** inside a sentence are underlined, because color alone doesn't tell them apart. The styles do it for the content of a page (`src/styles/main.scss`). A link in a component of `src/theme` needs it too, unless it looks like a button or sits in a list of links, such as a menu.
+- **Keyboard:** everything a mouse can do, Tab, Enter, and Space can do, and the element with the focus shows it. Never write `outline: none`.
+- **Names:** every image has alt text that describes what it shows (`alt=""` only when it decorates), and a button or a link without text has an `aria-label`.
+- **Structure:** one `h1` per page (the title), headings in order without skipping a level, and data in a Markdown table, not in an image of one.
+- **Motion:** nothing moves on its own. Videos aren't allowed (see [`STYLE_GUIDE.md`](STYLE_GUIDE.md#videos)), and the ones in old release notes get their controls from `src/clientModules/accessibility.js`.
+
+`src/clientModules/accessibility.js` fixes what the theme renders and no page writes: a table wider than the screen can be scrolled with the keyboard, and the version selector of the search page has a name. The search button is the one finding of axe the script ignores, and its comment explains why.
+
 ## Pre-submit checklist
 
 Run through this before declaring any docs change complete:
@@ -162,7 +175,8 @@ Run through this before declaring any docs change complete:
 6. **Run `yarn build`** if you touched more than a single page. The build catches broken anchors and version mismatches.
 7. **For new feature docs:** confirm you opened with the subject + what it does, and that section headings are noun phrases (questions only inside a `## FAQ` section).
 8. **Check every image or table you added at phone width** (390px, an iPhone). Text inside images must stay readable (about 11px or more on screen): give wide diagrams a stacked version with the `mobileSrc` prop of `Image`. Tables must fit the screen without scrolling sideways. Headless Chrome can't make its window narrower than about 500px, so emulate the device (Chrome DevTools, or `Emulation.setDeviceMetricsOverride` over the DevTools protocol) instead of resizing the window.
-9. **Check for confidential information** in the docs, commit messages and PR description: no customer names, internal links or credentials (see [Confidential information](#confidential-information)).
+9. **Check accessibility** when you touched styles, a component of `src/theme`, or the colors of anything: run `scripts/smoke-test/accessibility.mjs` on a page that shows the change, in both themes (see [Accessibility](#accessibility)).
+10. **Check for confidential information** in the docs, commit messages and PR description: no customer names, internal links or credentials (see [Confidential information](#confidential-information)).
 
 ## Special workflows
 

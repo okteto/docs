@@ -24,13 +24,14 @@
   --ifm-toc-border-color: #3d6bc726;
 
   --ifm-font-color-base: #{$navy};
-  --ifm-color-primary: #{$dark-green};
-  --ifm-color-primary-dark: #1997a6;
-  --ifm-color-primary-darker: #188f9c;
-  --ifm-color-primary-darkest: #147681;
-  --ifm-color-primary-light: #1fb9ca;
-  --ifm-color-primary-lighter: #20c1d4;
-  --ifm-color-primary-lightest: #34cee0;
+  // The color of links and of everything else that is "primary": see colors.scss
+  --ifm-color-primary: #{$link-green};
+  --ifm-color-primary-dark: #0d6a75;
+  --ifm-color-primary-darker: #0c646f;
+  --ifm-color-primary-darkest: #0a535b;
+  --ifm-color-primary-light: #0f828f;
+  --ifm-color-primary-lighter: #108895;
+  --ifm-color-primary-lightest: #1399a9;
 
   --ifm-menu-link-padding-horizontal: 16px;
   --ifm-menu-link-padding-vertical: 5px;
@@ -63,7 +64,29 @@
 html[data-theme='dark'] {
   --ifm-font-color-base: white;
   --ifm-heading-color: white;
-  
+
+  --ifm-color-primary: #{$link-green-on-dark};
+  --ifm-color-primary-dark: #62dce7;
+  --ifm-color-primary-darker: #54d9e5;
+  --ifm-color-primary-darkest: #28cfde;
+  --ifm-color-primary-light: #9ceaf1;
+  --ifm-color-primary-lighter: #aaedf3;
+  --ifm-color-primary-lightest: #d5f6f9;
+
+  // Without these, inline code and quotes keep the light backgrounds of the
+  // light theme under the white text of the dark one
+  --ifm-code-background: rgba(255, 255, 255, 0.1);
+
+  .main-wrapper blockquote {
+    background-color: rgba(255, 255, 255, 0.06);
+  }
+
+  // An admonition has a background of its own: inline code darkens it
+  // instead of lightening it, so a link in code still reads
+  .theme-admonition code {
+    background-color: rgba(0, 0, 0, 0.2);
+  }
+
   --ifm-menu-color: white;
   --ifm-menu-color-active: white;
 
@@ -224,6 +247,13 @@ a.menu__link svg {
   }
 }
 
+// The bar is navy in both themes, so the link of the current site keeps the
+// teal for dark backgrounds, not the one of the links of the page
+.navbar__inner {
+  --ifm-navbar-link-hover-color: #{$dark-green};
+  --ifm-navbar-link-active-color: #{$dark-green};
+}
+
 .navbar .clean-btn {
   color: var(--ifm-navbar-link-color);
 
@@ -249,6 +279,8 @@ a.menu__link svg {
 
 .footer {
   --ifm-footer-background-color: #{$darker-blue};
+  // Dark in both themes, like the navbar
+  --ifm-footer-link-hover-color: #{$dark-green};
 
   &__item {
     a svg {
@@ -274,7 +306,6 @@ a.menu__link svg {
 
     &.tab-item--active,
     &:active {
-      outline: none;
       border-bottom: 2px solid var(--ifm-tabs-color-active);
     }
   }
@@ -347,21 +378,62 @@ a.menu__link svg {
     --ifm-link-color: var(--ifm-color-primary);
     --ifm-alert-border-color: var(--ifm-color-primary);
     --ifm-link-hover-color: var(--ifm-color-primary);
-    text-decoration: none;
-
-    &:hover {
-      text-decoration: var(--ifm-link-hover-decoration);
-    }
   }
+}
+
+// A link inside the text is underlined: its color alone doesn't tell it apart
+// from the text around it for everyone (WCAG 1.4.1 Use of Color). `.markdown`
+// is the content of a doc, a tutorial or a post, and the other one a page of
+// src/pages.
+:is(.markdown, [class*='mdxPageWrapper']) :is(p, li, td, th, dd, blockquote) a:not(.hash-link, .Button) {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+// The cookie banner of HubSpot is white in both themes, so its link keeps the
+// color of the light one.
+#hs-eu-cookie-confirmation {
+  --ifm-link-color: #{$link-green};
+  --ifm-link-hover-color: #{$link-green};
+
+  a {
+    text-decoration: underline;
+  }
+}
+
+// Code blocks have the same dark background in both themes. A highlighted
+// line is darker than the rest, with a bar on its left: on a lighter one the
+// colors of the code lose the contrast they need.
+html:root,
+html[data-theme='dark'] {
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.4);
+}
+
+.theme-code-block-highlighted-line {
+  box-shadow: inset 3px 0 0 #{$green};
+}
+
+// What the keyboard is on always shows it (WCAG 2.4.7 Focus Visible). The
+// search button and the tabs removed their outline.
+.DocSearch-Button:focus-visible,
+.tabs__item:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+// "Powered by" next to the Algolia logo of the search page: the gray of the
+// theme is too light on white
+.col[class*='searchLogoColumn'] span {
+  color: var(--ifm-color-emphasis-700);
 }
 
 .DocSearch {
   // Override DocSearch v4 colors to match Okteto brand
-  --docsearch-primary-color: #{$dark-green};
-  --docsearch-highlight-color: #{$dark-green};
-  --docsearch-hit-highlight-color: #{rgba($dark-green, 0.1)};
+  --docsearch-primary-color: #{$link-green};
+  --docsearch-highlight-color: #{$link-green};
+  --docsearch-hit-highlight-color: #{rgba($link-green, 0.1)};
   --docsearch-focus-color: #{$green};
-  --docsearch-logo-color: #{$dark-green};
+  --docsearch-logo-color: #{$link-green};
 
   &-Button {
     // Override DocSearch v4 colors for better accessibility on navy navbar
@@ -395,6 +467,11 @@ a.menu__link svg {
 // Dark mode adjustments for DocSearch if needed
 html[data-theme='dark'] {
   .DocSearch {
+    // The search window is dark too: the teal that reads on it
+    --docsearch-primary-color: #{$link-green-on-dark};
+    --docsearch-highlight-color: #{$link-green-on-dark};
+    --docsearch-logo-color: #{$link-green-on-dark};
+
     &-Button {
       // In dark mode, keep the same colors since navbar is still navy
       // The white text provides good contrast on the navy background
