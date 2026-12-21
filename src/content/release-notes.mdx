@@ -33,6 +33,13 @@ Okteto Chart release 1.51 is designed to work with [Okteto CLI 3.26.x](https://g
 
 ### Important Notes {#important-notes-1.51}
 
+- **Helm 4 is the default**: When Okteto runs the `deploy` and `destroy` commands of your Okteto Manifest [remotely](reference/okteto-manifest.mdx#deploy-remotely), it injects the `helm`, `helm3` and `helm4` binaries into the deploy image. Starting with this release, `helm` runs Helm 4 instead of Helm 3. Helm 4 uses server-side apply (SSA) by default, which changes how Kubernetes resources are created and tracked. Most charts work without changes. If a chart needs Helm 3, you can pin it in two ways:
+  - **For the whole cluster**: Set the `OKTETO_HELM_4_ENABLED` [Admin Variable](admin/admin-variables.mdx) to `false`. The `helm` commands in the `deploy` and `destroy` sections of every Okteto Manifest then run Helm 3. To go back to Helm 4, set it to `true` or remove it
+  - **For an application environment**: Replace `helm` with `helm3` in the `deploy` and `destroy` commands of your Okteto Manifest:
+    ```yaml
+    deploy:
+      - helm3 upgrade --install myapp ./chart
+    ```
 - **Namespaces list**: **Namespaces** in the main menu of the Okteto UI now opens the [list of your Namespaces](application-environments/namespaces.mdx#namespaces-list), with the status of each one and when it was created and last updated. It's also the first page you see after you log in, instead of your personal Namespace. The list replaces the Namespace selector at the top of each Namespace, and the breadcrumbs of a Namespace take you back to it. It's a first step toward an Okteto UI designed to manage many application environments at once, such as the ones your coding agents work on in parallel <!-- DEV-1507, app#10452 -->
 - **CatalogItem CRD updated**: The `catalogitems.git.okteto.com` CRD has new fields for the descriptions of Catalog items, and for the options and the descriptions of their variables. If you set `crds.install` to `false`, [apply the new CRD](self-hosted/manage/upgrade.mdx#upgrading-to-okteto-151x--catalogitem-crd) when you upgrade. Until you do, Kubernetes drops these fields when Okteto saves a Catalog item, without an error <!-- ENG-45, ENG-43, ENG-48, app#10653, app#10648, app#10660 -->
 - **Personal Namespaces in the Garbage Collector on new installations**: On new installations, the [Garbage Collector](admin/cleanup.mdx#applying-garbage-collection-to-personal-namespaces) now cleans up the resources of Personal Namespaces that reach the Delete Period, their volumes included. Existing installations keep their **Include Personal Namespaces** setting, and **Delete Volumes** stays off until an Admin turns it on <!-- PROD-427, app#10590 -->
