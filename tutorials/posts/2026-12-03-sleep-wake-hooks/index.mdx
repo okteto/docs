@@ -18,14 +18,16 @@ A hook is a CronJob of the Namespace with one of these annotations:
 | Annotation | When Okteto creates a Job from the CronJob |
 | --- | --- |
 | `dev.okteto.com/sleep-hook: "true"` | When the Namespace goes to sleep |
-| `dev.okteto.com/wake-hook: "true"` | When the Namespace wakes up, after its Deployments and StatefulSets are scaled up |
+| `dev.okteto.com/wake-hook: "true"` | When the Namespace wakes up, after its Deployments and StatefulSets are scaled up, without waiting for them to be ready |
 
 The CronJob is suspended, so it never runs on its schedule: it's only the template of the Job. Okteto creates the Job from the CronJob's `jobTemplate`, the same way `kubectl create job --from=cronjob/<name>` does, so the Job runs any image and command you choose, with its own service account, retries, and logs.
 
 The hooks run whether you put the Namespace to sleep or the [Garbage Collector](/docs/admin/cleanup/) does. A few more rules:
 
 - Okteto creates the Job of a sleep hook before it scales anything down, but it doesn't wait for the Job to finish. The Job usually starts once the Deployments and StatefulSets of the Namespace are scaled down, so it must not depend on them.
-- Okteto doesn't delete the Job of a sleep hook when the Namespace goes to sleep, so it runs until it finishes. If the Namespace wakes up before the Job finishes, Okteto deletes it before it creates the Jobs of the wake hooks, so it doesn't undo them. In the same way, when the Namespace goes to sleep, Okteto deletes the Jobs of the wake hooks that haven't finished.
+- Okteto creates the Job of a wake hook once it scales the Deployments and StatefulSets up, but it doesn't wait for them to be ready, so the Job must not depend on them either. Hooks are meant for resources outside the cluster.
+- Okteto doesn't delete the Job of a sleep hook when the Namespace goes to sleep, so it runs until it finishes. If the Namespace wakes up before the Job finishes, Okteto deletes the Job and stops its pod, even if its command ignores `SIGTERM`, so it doesn't undo the wake hooks. It waits up to a minute for the pod to stop before it creates the Jobs of the wake hooks. In the same way, when the Namespace goes to sleep, Okteto deletes the Jobs of the wake hooks that haven't finished and stops their pods.
+- Set `activeDeadlineSeconds` in the `jobTemplate` of a sleep hook, so that a Job that hangs, for example on a call to a cloud API that never returns, is stopped instead of running while the Namespace sleeps.
 - Every run creates a Job with a new name, such as `<cronjob>-sleep-x7k2p`, labeled `dev.okteto.com/hook=sleep` or `dev.okteto.com/hook=wake`. Then Okteto deletes the Jobs of the previous runs of the same hook that aren't running anymore. The logs of the last run stay available.
 - A hook can run more than once in a row. For example, `okteto namespace wake` runs the wake hooks even if the Namespace is already awake. Write the command of the Job so that running it again has the same result, like the commands in [Switch Off Cloud Resources](#switch-off-cloud-resources).
 - If Okteto can't create the Job, it logs the error, and the Namespace goes to sleep or wakes up anyway.
@@ -73,6 +75,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 1
+      activeDeadlineSeconds: 120
       template:
         spec:
           restartPolicy: Never
@@ -137,6 +140,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 1
+      activeDeadlineSeconds: 300
       template:
         spec:
           serviceAccountName: lambda-switch
@@ -171,6 +175,7 @@ spec:
 ```
 
 - `suspend: true` keeps the CronJob from running on its `schedule`. Kubernetes requires a schedule, so any valid one works.
+- `activeDeadlineSeconds: 300` stops the Job, retries included, if it hasn't finished after 5 minutes.
 - The `command` runs without a shell. Kubernetes replaces `$(NAMESPACE)` with the value of the `NAMESPACE` environment variable, the Namespace of the Job.
 - `${AWS_REGION}`, `${SWITCH_ROLE_ARN}`, and `${AWS_OIDC_AUDIENCE}` are placeholders that the Okteto Manifest replaces when it applies the file. See [Deploying the Hooks](#deploying-the-hooks).
 
