@@ -153,6 +153,24 @@ PostgreSQL 18 or later can clone a database with copy-on-write if its volume use
    CREATE DATABASE "rentals__cindy" TEMPLATE rentals_golden STRATEGY FILE_COPY;
    ```
 
+To clone the database with each Overlay Namespace, run the SQL in the `deploy` commands of your Okteto Manifest, and delete the clone in the `destroy` commands. The `image` field gives the commands the PostgreSQL client:
+
+```yaml
+deploy:
+  image: postgres:18-alpine
+  commands:
+    - name: Clone the rentals database
+      command: PGHOST=postgresql.staging sh database.sh create ${OKTETO_NAMESPACE}
+
+destroy:
+  image: postgres:18-alpine
+  commands:
+    - name: Delete the clone
+      command: PGHOST=postgresql.staging sh database.sh drop ${OKTETO_NAMESPACE}
+```
+
+In this example, `database.sh` is a script in your repository that runs the SQL. Run `okteto destroy` before you delete the Overlay Namespace: deleting a Namespace doesn't run the `destroy` commands, so the clone would stay in the shared server.
+
 Take these limits into account:
 
 - **Stale data**: a clone doesn't get the later changes of the regular database. Create the golden database again to refresh the data of new clones. Existing clones don't change.
