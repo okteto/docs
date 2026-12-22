@@ -151,7 +151,7 @@ The [Okteto Build Service](application-environments/build-service.mdx). `okteto 
 - `hpa.max`: Maximum number of BuildKit pods to scale to. Defaults to `5`.
 - `hpa.metrics`: The [target metrics](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/#autoscaling-on-multiple-metrics-and-custom-metrics) that make the HPA scale the BuildKit pods. Defaults to the `okteto_build_active_builds` metric with an average value target of `0.99`.
 - `hpa.behavior`: The [scaling behavior](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/#configurable-scaling-behavior) of the HPA for the BuildKit pods. By default, it adds up to one pod every 30 seconds when builds pile up, and after a 600-second stabilization window it removes up to one pod every 150 seconds.
-- `hpa.adapter.enabled`: Creates the metrics adapter Deployment, Service, and APIService. Enabled by default when the HPA is enabled. The adapter exposes BuildKit metrics through the Kubernetes custom metrics API.
+- `hpa.adapter.enabled`: Creates the metrics adapter Deployment, Service, and APIService. Enabled by default when the HPA is enabled. The adapter exposes BuildKit metrics through the Kubernetes custom metrics API. It creates its own TLS certificate in the `okteto-buildkit-adapter-tls` Secret, the same way as the [webhook](#webhook).
 - `hpa.adapter.extraEnv`: Environment variables for the adapter containers.
 - `hpa.adapter.priorityClassName`: The priority class for the adapter pods. The PriorityClass must already exist in your cluster. This value takes precedence over `globals.priorityClassName`. If it isn't set, the pods inherit the priority class from `globals.priorityClassName`.
 - `hpa.adapter.replicaCount`: The number of adapter pods. Defaults to `2`.
@@ -623,7 +623,7 @@ By default, the Private Endpoints component inherits the configuration of the [`
 
 Settings for the Registry Credentials Operator's controller manager.
 
-The controller manager runs as a Deployment and manages the private registry credentials in the cluster. If `pullSecrets.enabled=true`, it copies every private registry credential to the `okteto-regcred` secret in users' Namespaces and in Preview Environments. If `pullSecrets.enabled=false` and `daemonset.configurePrivateRegistriesInNodes.enabled=true`, the Okteto [daemonset](self-hosted/helm-configuration.mdx#daemonset) copies the credentials to every node.
+The controller manager runs as a Deployment and manages the private registry credentials in the cluster. If `pullSecrets.enabled=true`, it copies every private registry credential to the `okteto-regcred` secret in users' Namespaces and in Preview Environments. If `pullSecrets.enabled=false` and `daemonset.configurePrivateRegistriesInNodes.enabled=true`, the Okteto [daemonset](self-hosted/helm-configuration.mdx#daemonset) copies the credentials to every node. Its validating webhook server creates its own TLS certificate in the `okteto-regcreds-tls` Secret, the same way as the [webhook](#webhook).
 
 - `priorityClassName`: The priority class for the controller manager pods. The PriorityClass must already exist in your cluster. This value takes precedence over `globals.priorityClassName`. If it isn't set, the pods inherit the priority class from `globals.priorityClassName`.
 - `pullSecrets.enabled`: If enabled, Okteto writes the private registry credentials defined in the cluster to users' Namespaces as pull secrets, instead of to the nodes. Defaults to `true`.
@@ -835,6 +835,17 @@ The webhook service. It creates ingresses, generates hostnames, and enforces pol
 - `priorityClassName`: The priority class for the webhook pods. The PriorityClass must already exist in your cluster. This value takes precedence over `globals.priorityClassName`. If it isn't set, the pods inherit the priority class from `globals.priorityClassName`.
 - `replicaCount`: The number of webhook pods. It defaults to 2.
 - `resources`: The resources for the webhook pods.
+
+The webhook creates its own TLS certificate. It stores the certificate in the `okteto-mutation-webhook-tls` Secret of the Okteto namespace (the prefix follows your release name, see [fullnameOverride](#fullnameoverride)), and adds its CA to the `caBundle` of its MutatingWebhookConfiguration. The certificate is valid for 10 years, and the webhook replaces it when it starts less than 90 days before it expires. The [regcredsManager](#regcredsmanager) and the BuildKit metrics adapter manage their certificates the same way.
+
+To rotate the certificate, delete its Secret and restart the Deployment:
+
+```bash
+kubectl delete secret okteto-mutation-webhook-tls --namespace=okteto
+kubectl rollout restart deployment okteto-mutation-webhook --namespace=okteto
+```
+
+The webhook's Service owns the Secret, so `helm uninstall` deletes it.
 
 ## Advanced Configuration
 
@@ -1092,19 +1103,6 @@ ingressLimits:
   connections: 40
   rps: 40
   rpm: 400
-```
-
-### internalCertificate
-
-Configures the certificate that Okteto creates for internal communication. The `MutatingWebhookConfiguration` and `ValidatingWebhookConfiguration` Kubernetes objects that Okteto creates use this certificate.
-
-- `durationDays`: The expiration time, in days (default: 10 years).
-- `annotations`: Annotations to add to the `kubernetes.io/tls` secret that stores the certificate.
-
-```yaml
-internalCertificate:
-  durationDays: 3650
-  annotations: {}
 ```
 
 ### kubetoken

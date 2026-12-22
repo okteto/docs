@@ -71,6 +71,20 @@ helm upgrade okteto okteto/okteto -f config.yaml --namespace=okteto --version <v
 
 The next upgrades work without `--force-conflicts`.
 
+## Upgrading to Okteto 1.52.x – Webhook Certificates
+
+Okteto 1.52 changes how the Okteto webhooks get their TLS certificates. The webhook, the validating webhook server of the [regcredsManager](self-hosted/helm-configuration.mdx#regcredsmanager), and the BuildKit metrics adapter create their own certificates in the `okteto-mutation-webhook-tls`, `okteto-regcreds-tls`, and `okteto-buildkit-adapter-tls` Secrets, and add their CA to the `caBundle` of their MutatingWebhookConfiguration, ValidatingWebhookConfiguration, and APIService. The chart no longer renders a certificate or a `caBundle`, and `helm upgrade` deletes the `okteto-internal-tls-v1` Secret that stored the previous certificate.
+
+- **Values**: Okteto no longer uses `internalCertificate`, `webhook.internalCertificate`, and `regcredsManager.internalCertificate`. Remove them from your `config.yaml`. To rotate a certificate, delete its Secret and restart its Deployment, as [webhook](self-hosted/helm-configuration.mdx#webhook) explains.
+- **During the upgrade**: until the new webhook pods are ready, Kubernetes can reject the creation and update of resources in Okteto Namespaces, such as the deployments of application environments. Run the upgrade in a maintenance window.
+- **Rollback with Helm 4**: if you installed Okteto with Helm 4, which uses server-side apply, the webhooks own the `caBundle` fields after the upgrade, and `helm rollback` to an earlier version fails with a conflict with the `okteto` field manager. Run the rollback with `--force-conflicts`:
+
+  ```bash
+  helm rollback okteto <revision> --namespace=okteto --force-conflicts
+  ```
+
+  Releases installed with Helm 3 roll back without it.
+
 ## Upgrading to Okteto 1.51.x – Okteto Autoscaler Removed
 
 Okteto 1.51 removes the Okteto Autoscaler and the Helm settings related to it. `helm upgrade` deletes their resources, and prints a warning if your values still use these settings. Remove them from your `config.yaml`:
@@ -165,7 +179,7 @@ To use a different registry (neither ghcr.io nor docker.io), configure a custom 
 
 ## Upgrading to Okteto 1.38.x – Certificate Configuration Changes
 
-- **Internal Certificate Unification**: Internal certificates have been unified into a [single configuration](self-hosted/helm-configuration.mdx#internalcertificate). During the upgrade, you may see communication issues for a few seconds while the new certificate configuration takes effect. This is expected, and it should resolve on its own.
+- **Internal Certificate Unification**: Internal certificates have been unified into a single configuration. During the upgrade, you may see communication issues for a few seconds while the new certificate configuration takes effect. This is expected, and it should resolve on its own.
 - **Argo CD Installations**: If you manage your Okteto installation with Argo CD, review [Argo CD](self-hosted/manage/argocd.mdx). The certificate unification may need special attention during the Argo CD sync to avoid deployment interruptions.
 
 ## Upgrading to Okteto 1.37.x – Redis Migration from Bitnami
