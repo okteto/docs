@@ -77,7 +77,7 @@ This approach works best when each subsystem owns its tables or its database. It
 
 ## Database Multitenancy
 
-With database multitenancy, each Overlay Namespace is a tenant with its own databases, and every service, shared or not, selects its database by the divert header of each request. All the data written while handling your requests ends up in your databases, in every subsystem. Okteto doesn't provide this selection: you implement it in your application, and create the databases from your Okteto Manifests.
+With database multitenancy, each Overlay Namespace is a tenant with its own databases, and every service, shared or not, selects its database by the divert header of each request. All the data written while handling your requests ends up in your databases, in every subsystem. Your application decides which copy each request reads and writes. Okteto routes the requests and doesn't select the database, so you implement the selection in your code, and create the databases from your Okteto Manifests.
 
 <Image
   src={require("@site/static/img/divert-data-multitenancy.webp").default}
@@ -96,3 +96,66 @@ database = key ? "<database>__<key>" : "<database>"
 ```
 
 Requests without the divert header use the regular database.
+
+Two cases need a decision in your code:
+
+- **The key has no database**: use the regular database, so developers who don't need isolation don't have to create one.
+- **The database of the key was deleted**: reject the request. Otherwise, a message that is still in a queue is written to the regular database.
+
+A database per tenant isolates data, not schema changes: the shared services still run the shared code, which can fail with your new schema. To test an incompatible migration, also deploy the services that use that database in your Overlay Namespace.
+
+The [Messages sample application](https://github.com/okteto/messages) implements this selection for a PostgreSQL database.
+
+### Creating the Database of Each Tenant
+
+There are three ways to create and fill the database of a tenant:
+
+| Option | Initial data | Time and disk |
+|---|---|---|
+| **Empty** | Each service creates its tables and loads its fixtures | Depends on your fixtures |
+| **Volume Snapshot** | A copy of the Shared Namespace's data | A new volume and a new database server for each tenant |
+| **Copy-on-write** | A copy of the Shared Namespace's data | Milliseconds, and disk only for the data that changes |
+
+- **Empty**: create the database, and let each service run its migrations and load its fixtures in it.
+- **Volume Snapshot**: restore the volume of a database server in your Overlay Namespace from a [Volume Snapshot](application-environments/use-volume-snapshots.mdx), as in [Database Clone per Subsystem](#database-clone-per-subsystem). The shared services must connect to that server, such as `postgresql.cindy`, for the requests with your divert header.
+- **Copy-on-write**: clone the database inside the same server. The copy shares its disk blocks with the original until one of them changes. See [Copy-on-Write with PostgreSQL](#copy-on-write-with-postgresql).
+
+### Copy-on-Write with PostgreSQL
+
+PostgreSQL 18 or later can clone a database with copy-on-write if its volume uses a filesystem with reflinks, such as XFS. With `ext4`, the default filesystem of many StorageClasses, the same command makes a full copy.
+
+1. Create a StorageClass that formats its volumes with XFS, and use it for the volume of your PostgreSQL server. For example, on Google Kubernetes Engine:
+
+   ```yaml
+   apiVersion: storage.k8s.io/v1
+   kind: StorageClass
+   metadata:
+     name: okteto-xfs
+   provisioner: pd.csi.storage.gke.io
+   parameters:
+     type: pd-ssd
+     csi.storage.k8s.io/fstype: xfs
+   volumeBindingMode: WaitForFirstConsumer
+   allowVolumeExpansion: true
+   ```
+
+2. Copy the regular database to a golden database that no service uses. PostgreSQL can't clone a database that has open connections, and `pg_dump` doesn't interrupt the regular one:
+
+   ```bash
+   createdb rentals_golden
+   pg_dump rentals | psql --single-transaction --set ON_ERROR_STOP=1 rentals_golden
+   ```
+
+3. Clone the golden database for each tenant:
+
+   ```sql
+   SET file_copy_method = clone;
+   CREATE DATABASE "rentals__cindy" TEMPLATE rentals_golden STRATEGY FILE_COPY;
+   ```
+
+Take these limits into account:
+
+- **Stale data**: a clone doesn't get the later changes of the regular database. Create the golden database again to refresh the data of new clones. Existing clones don't change.
+- **Shared server**: all the clones share the CPU, memory, and connections of one PostgreSQL server. Limit the number of connections that your services open to each clone.
+- **Managed databases**: services such as Amazon RDS or Cloud SQL don't give access to the filesystem, so this method doesn't work with them.
+- **Name length**: PostgreSQL truncates names to 63 bytes. Use a hash of the divert key if the name is longer.
