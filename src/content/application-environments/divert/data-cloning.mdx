@@ -52,9 +52,10 @@ deploy:
         namespace: staging
 ```
 
-There are two ways to fill your copy:
+There are three ways to initialize your copy:
 
-- **Empty**: your services run their migrations and load fixtures at startup.
+- **Empty**: your services create their tables at startup. The [Messages sample application](https://github.com/okteto/messages) does this.
+- **Fixtures**: your services, or a command of your Okteto Manifest, also load a set of test data.
 - **Cloned**: restore the database volume from a [Volume Snapshot](application-environments/use-volume-snapshots.mdx) of the Shared Namespace's database:
 
   ```yaml
@@ -153,7 +154,7 @@ PostgreSQL 18 or later can clone a database with copy-on-write if its volume use
    CREATE DATABASE "rentals__cindy" TEMPLATE rentals_golden STRATEGY FILE_COPY;
    ```
 
-To clone the database with each Overlay Namespace, run the SQL in the `deploy` commands of your Okteto Manifest, and delete the clone in the `destroy` commands. The `image` field gives the commands the PostgreSQL client:
+Run the SQL in the `deploy` commands of an Okteto Manifest, and delete the clone in its `destroy` commands. The `image` field gives the commands the PostgreSQL client:
 
 ```yaml
 deploy:
@@ -170,6 +171,8 @@ destroy:
 ```
 
 In this example, `database.sh` is a script in your repository that runs the SQL.
+
+The Messages sample application keeps these commands in a separate Okteto Manifest, so the clone is optional: developers who want their own copy of the data deploy that manifest in their Overlay Namespace, and the rest use the regular database.
 
 Take these limits into account:
 
