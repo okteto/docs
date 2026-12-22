@@ -81,10 +81,56 @@ const db = (x, y, w, label, teal = false) => svc(x, y, w, label, { teal, ic: 'da
 const label = (string, x, y, { color = C.teal, anchor = 'start' } = {}) => text(string, x, y, 22, { color, anchor });
 
 // ---------------------------------------------------------------------------
-// Divert: requests with Cindy's divert header reach her rent service, which
-// uses its own database and calls the shared catalog service.
+// Divert: requests with Cindy's divert header go through the shared rent
+// service, and the calls to the catalog service reach Cindy's, which uses its
+// own database.
 
-function overviewWide(dbName = 'MongoDB', snapshot = false) {
+function overviewWide() {
+  // G is the row of the API Gateway: the two endpoints, and the Catalog and
+  // Rent rows, sit at the same distance above and below it. Rent is the lower
+  // one, so its call to Cindy's catalog service goes straight down.
+  const G = 210;
+  const R = 495; // Cindy's row
+  return bluePill(30, G - 50, 380, 20) + tealPill(30, G + 50, 380, 20)
+    + ns(440, 60, 730, 300, 'shared')
+    + svc(478, G - 26, 200, 'API Gateway')
+    + svc(743, G - 101, 170, 'Catalog') + db(943, G - 101, 190, 'MongoDB')
+    + svc(743, G + 49, 170, 'Rent') + db(943, G + 49, 190, 'MongoDB')
+    + line([[913, G - 75], [943, G - 75]]) + line([[913, G + 75], [943, G + 75]])
+    + path([[828, G + 49], [828, G - 45]])
+    + path([[678, G - 10], [710, G - 10], [710, G - 75], [739, G - 75]]) + path([[678, G + 10], [710, G + 10], [710, G + 75], [739, G + 75]])
+    + path([[410, G - 50], [474, G - 12]], { color: C.blue }) + path([[410, G + 50], [474, G + 12]], { color: C.teal })
+    + ns(440, 420, 730, 150, 'overlay')
+    + svc(615, R - 26, 170, 'Catalog', { teal: true }) + db(815, R - 26, 190, 'MongoDB', true)
+    + line([[785, R], [815, R]], C.teal)
+    // The API Gateway and the shared rent service enter Cindy's catalog
+    // service at the same distance from its center.
+    + path([[640, G + 26], [640, R - 30]], { color: C.teal })
+    + path([[760, G + 101], [760, R - 30]], { color: C.teal });
+}
+
+function overviewNarrow() {
+  // The two endpoints overlap in the middle, and their arrows mirror each other.
+  return bluePill(30, 50, 420) + tealPill(150, 135, 420)
+    + path([[60, 74], [60, 205], [250, 205], [250, 266]], { color: C.blue }) + path([[540, 173], [540, 205], [350, 205], [350, 266]], { color: C.teal })
+    + ns(30, 230, 540, 370, 'shared')
+    + svc(170, 270, 260, 'API Gateway')
+    + svc(80, 380, 220, 'Catalog') + db(320, 380, 200, 'MongoDB')
+    + svc(80, 520, 220, 'Rent') + db(320, 520, 200, 'MongoDB')
+    + line([[300, 406], [320, 406]]) + line([[300, 546], [320, 546]])
+    + path([[200, 322], [200, 376]]) + path([[430, 296], [540, 296], [540, 476], [240, 476], [240, 516]]) + path([[120, 520], [120, 436]])
+    + ns(30, 660, 540, 160, 'overlay')
+    + svc(80, 714, 220, 'Catalog', { teal: true }) + db(320, 714, 200, 'MongoDB', true)
+    + line([[300, 740], [320, 740]], C.teal)
+    + path([[170, 296], [42, 296], [42, 740], [76, 740]], { color: C.teal })
+    + path([[260, 572], [260, 710]], { color: C.teal });
+}
+
+// ---------------------------------------------------------------------------
+// Data Cloning: Cindy's rent service uses its own database, cloned from the
+// shared one with a Volume Snapshot, and calls the shared catalog service.
+
+function cloneWide(dbName = 'MongoDB', snapshot = false) {
   // G is the row of the API Gateway: the two endpoints, and the Rent and
   // Catalog rows, sit at the same distance above and below it.
   const G = 210;
@@ -110,7 +156,7 @@ function overviewWide(dbName = 'MongoDB', snapshot = false) {
   return out;
 }
 
-function overviewNarrow(dbName = 'MongoDB', snapshot = false) {
+function cloneNarrow(dbName = 'MongoDB', snapshot = false) {
   // The two endpoints overlap in the middle, and their arrows mirror each other.
   let out = bluePill(30, 50, 420) + tealPill(150, 135, 420)
     + path([[60, 74], [60, 205], [250, 205], [250, 266]], { color: C.blue }) + path([[540, 173], [540, 205], [350, 205], [350, 266]], { color: C.teal })
@@ -370,7 +416,7 @@ const SNAPSHOT_ALT = 'In the Staging Namespace, the mysql Deployment stores its 
 
 // ---------------------------------------------------------------------------
 
-const OVERVIEW_ALT = 'Requests to the API gateway of staging go to the shared services. Requests with baggage okteto-divert=cindy reach Cindy\'s rent service, which uses its own MongoDB database and calls the shared catalog service';
+const OVERVIEW_ALT = 'Requests to the API gateway of staging go to the shared services. Requests with baggage okteto-divert=cindy go through the shared rent service, and the calls to the catalog service reach Cindy\'s catalog service, which uses its own MongoDB database';
 const MISSING_ALT = 'The rent service receives the baggage header but calls the catalog service without it, so the request reaches the shared catalog service instead of Cindy\'s';
 const PROPAGATION_ALT = 'The rent service forwards the baggage header to the catalog call, and the request reaches Cindy\'s catalog service';
 const QUEUES_ALT = 'The API gateway calls the rent API and the catalog API. The rentals subsystem has the rent API, its own Kafka, the rent worker, and a PostgreSQL database used by the API and the worker. The catalog subsystem has the catalog API, its own Kafka, the catalog worker, and a MongoDB database used by the API and the worker';
@@ -399,7 +445,7 @@ export default [
   ...pair('divert-queues-overlay', QUEUES_OVERLAY_ALT, () => queuesWide(true), () => queuesNarrow(true), [1090, 640, 1546]),
   ...pair('divert-queues-routing', ROUTING_ALT, () => routingWide(), () => routingNarrow(), [610, 640, 970]),
   ...pair('divert-data-shared', SHARED_ALT, () => sharedDataWide(), () => sharedDataNarrow(), [560, 600, 730]),
-  ...pair('divert-data-clone', CLONE_ALT, () => overviewWide('PostgreSQL', true), () => overviewNarrow('PostgreSQL', true), [630, 600, 850]),
+  ...pair('divert-data-clone', CLONE_ALT, () => cloneWide('PostgreSQL', true), () => cloneNarrow('PostgreSQL', true), [630, 600, 850]),
   ...pair('volume-snapshot', SNAPSHOT_ALT, () => snapshotWide(), () => snapshotNarrow(), [400, 600, 784]),
   ...pair('divert-data-multitenancy', MULTITENANCY_ALT, () => multitenancyWide(), () => multitenancyNarrow(), [830, 640, 910]),
 ];

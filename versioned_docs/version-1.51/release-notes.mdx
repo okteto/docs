@@ -7,6 +7,17 @@ id: release-notes
 
 import Image from '@theme/Image';
 
+## 1.51.1
+
+17 December 2026
+
+This version is compatible with Kubernetes versions 1.34 to 1.36 \
+Okteto Chart release 1.51 is designed to work with [Okteto CLI 3.26.x](https://github.com/okteto/okteto/releases/tag/3.26.0)
+
+### Bug Fixes {#bug-fixes-1.51.1}
+
+- Fixed a bug in Argo CD upgrades to Okteto 1.51.0
+
 ## 1.51.0
 
 11 December 2026
@@ -22,6 +33,13 @@ Okteto Chart release 1.51 is designed to work with [Okteto CLI 3.26.x](https://g
 
 ### Important Notes {#important-notes-1.51}
 
+- **Helm 4 is the default**: When Okteto runs the `deploy` and `destroy` commands of your Okteto Manifest [remotely](reference/okteto-manifest.mdx#deploy-remotely), it injects the `helm`, `helm3` and `helm4` binaries into the deploy image. Starting with this release, `helm` runs Helm 4 instead of Helm 3. Helm 4 uses server-side apply (SSA) by default, which changes how Kubernetes resources are created and tracked. Most charts work without changes. If a chart needs Helm 3, you can pin it in two ways:
+  - **For the whole cluster**: Set the `OKTETO_HELM_4_ENABLED` [Admin Variable](admin/admin-variables.mdx) to `false`. The `helm` commands in the `deploy` and `destroy` sections of every Okteto Manifest then run Helm 3. To go back to Helm 4, set it to `true` or remove it
+  - **For an application environment**: Replace `helm` with `helm3` in the `deploy` and `destroy` commands of your Okteto Manifest:
+    ```yaml
+    deploy:
+      - helm3 upgrade --install myapp ./chart
+    ```
 - **Namespaces list**: **Namespaces** in the main menu of the Okteto UI now opens the [list of your Namespaces](application-environments/namespaces.mdx#namespaces-list), with the status of each one and when it was created and last updated. It's also the first page you see after you log in, instead of your personal Namespace. The list replaces the Namespace selector at the top of each Namespace, and the breadcrumbs of a Namespace take you back to it. It's a first step toward an Okteto UI designed to manage many application environments at once, such as the ones your coding agents work on in parallel <!-- DEV-1507, app#10452 -->
 - **CatalogItem CRD updated**: The `catalogitems.git.okteto.com` CRD has new fields for the descriptions of Catalog items, and for the options and the descriptions of their variables. If you set `crds.install` to `false`, [apply the new CRD](self-hosted/manage/upgrade.mdx#upgrading-to-okteto-151x--catalogitem-crd) when you upgrade. Until you do, Kubernetes drops these fields when Okteto saves a Catalog item, without an error <!-- ENG-45, ENG-43, ENG-48, app#10653, app#10648, app#10660 -->
 - **Personal Namespaces in the Garbage Collector on new installations**: On new installations, the [Garbage Collector](admin/cleanup.mdx#applying-garbage-collection-to-personal-namespaces) now cleans up the resources of Personal Namespaces that reach the Delete Period, their volumes included. Existing installations keep their **Include Personal Namespaces** setting, and **Delete Volumes** stays off until an Admin turns it on <!-- PROD-427, app#10590 -->
@@ -34,7 +52,6 @@ Okteto Chart release 1.51 is designed to work with [Okteto CLI 3.26.x](https://g
 - **Catalog item descriptions**: Admins can add a [description](admin/catalog.mdx#add-a-description) to each Catalog item. Developers see it under the item's name when they choose what to deploy, and above the deploy options once they select the item <!-- ENG-45, app#10653 -->
 - **Catalog variables with options**: A Catalog item's variable can have a [list of options](admin/catalog.mdx#variable-options). Developers pick one of them when they deploy the item, and the first one is the default <!-- ENG-43, app#10648 -->
 - **Catalog variable descriptions**: Admins can add a [description](admin/catalog.mdx#variable-descriptions) to each variable of a Catalog item. Developers see it under the variable when they deploy or redeploy the item <!-- ENG-48, app#10660 -->
-- **Secret variables in the Catalog**: A Catalog item can have [secret variables](admin/catalog.mdx#secret-variables), whose values come from Kubernetes Secrets. Okteto passes them to the `deploy` and `destroy` commands of the Okteto Manifest, and developers never see them in the Okteto UI or in the logs. Enable them with the [`catalog.secretVariables.enabled`](self-hosted/helm-configuration.mdx#catalog) Helm setting
 - **Volumes of Personal Namespaces in the Garbage Collector**: Admins choose whether the Garbage Collector deletes the volumes (PVCs and volume snapshots) of Personal Namespaces when it cleans them up, with the new **Delete Volumes** switch in [**Admin > Garbage Collector**](admin/cleanup.mdx#applying-garbage-collection-to-personal-namespaces). It applies only to the cleanups that run after you turn it on <!-- PROD-427, app#10590 -->
 - **Git credential helper for GitHub**: With the [Okteto Git credential helper](self-hosted/install/github.mdx#git-credential-helper), the commands of your Okteto Manifest can clone any private GitHub repository the Okteto GitHub App can access, with a read-only token for that repository, and Okteto no longer puts GitHub tokens in clone URLs. Enable it with the [`gitCredentialHelper.enabled`](self-hosted/helm-configuration.mdx#gitcredentialhelper) Helm setting. Requires Okteto CLI 3.26.0 or later <!-- ENG-23, ENG-24, ENG-25, ENG-34, app#10614, app#10617, app#10622, okteto#5267 -->
 - **IPv6-only and dual-stack clusters**: Okteto runs in [IPv6-only and dual-stack Kubernetes clusters](self-hosted/manage/ipv6.mdx). Enable IPv6 for the Okteto Build Service with `buildkit.network.ipv6.enabled`, and for your network policies with `networkPolicies.ipv6.enabled`. Requires Okteto CLI 3.26.0 or later <!-- app#10542, okteto#5236 -->

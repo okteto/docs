@@ -10,7 +10,8 @@ var theme = {
     {
       types: ["prolog"],
       style: {
-        color: "rgb(0, 0, 128)",
+        // Not the navy of the original theme: it can't be read on the dark background
+        color: "rgb(86, 156, 214)",
       },
     },
     {
@@ -34,7 +35,8 @@ var theme = {
     {
       types: ["constant"],
       style: {
-        color: "rgb(100, 102, 149)",
+        // Lighter than the original, which has a contrast of 2.8:1 on the background
+        color: "rgb(148, 151, 209)",
       },
     },
     {
