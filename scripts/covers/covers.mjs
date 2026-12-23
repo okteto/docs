@@ -294,6 +294,42 @@ function scaleFeatures(x, y0, width) {
   return out;
 }
 
+// The diagrams of the mutual TLS post: cards with a title and a line under
+// it, teal for workloads, blue for Kubernetes, and gray for the rest. Three of
+// them are a column of cards with the same sizes, joined by short arrows. Those
+// three go next to a YAML block on wide screens, so their canvas is narrow.
+const MTLS = '2026-12-18-kubernetes-mutual-tls';
+const CARD = { width: 520, height: 92, gap: 60 };
+const NARROW = { width: 720, height: 630 };
+function card(cx, cy, width, title, line, { color = C.blue, mono = false } = {}) {
+  return box(cx - width / 2, cy - CARD.height / 2, width, CARD.height, { color, radius: 16, strokeWidth: 3.5 })
+    + text(title, cx, cy + (line ? -6 : 9), 26)
+    + (line ? text(line, cx, cy + 26, 22, { color: C.dim, mono }) : '');
+}
+// `cards` are [title, line, color, mono]. A link joins a card with the next
+// one: a label (an arrow down, with the label at its right), or
+// { left: [direction, label], right: [direction, label] } for two arrows. A
+// label with a line break takes two lines.
+function chain(cards, links, top, cx = NARROW.width / 2) {
+  return cards.map(([title, line, color, mono], i) => {
+    const cy = top + CARD.height / 2 + i * (CARD.height + CARD.gap);
+    const y1 = cy + CARD.height / 2 + 10;
+    const y2 = y1 + CARD.gap - 20;
+    const link = links[i];
+    const pointer = (x, direction) => (direction === 'up' ? arrow(x, y2, x, y1) : arrow(x, y1, x, y2));
+    const label = (string, x, anchor) => string.split('\n').map((line, n, lines) => (
+      text(line, x, (y1 + y2) / 2 + 8 + (n - (lines.length - 1) / 2) * 26, 22, { color: C.teal, anchor })
+    )).join('');
+    let out = card(cx, cy, CARD.width, title, line, { color, mono });
+    if (typeof link === 'string') out += pointer(cx, 'down') + label(link, cx + 18, 'start');
+    else if (link) {
+      out += pointer(cx - 40, link.left[0]) + label(link.left[1], cx - 58, 'end')
+        + pointer(cx + 40, link.right[0]) + label(link.right[1], cx + 58, 'start');
+    }
+    return out;
+  }).join('');
+}
+
 const covers = [
   {
     out: post('2019-09-22-manage-your-kubernetes-context-directly-from-vs-code'),
@@ -845,6 +881,96 @@ const covers = [
     out: post('2025-02-11-vite-dev-server-in-a-container'),
     alt: 'A laptop synchronizes files with a container that runs Vite',
     svg: row([badge('laptop', null, { r: 80 }), 'both', group('Container', [smallMark('vite', { size: 120 })], { dashed: true, color: C.teal })]),
+  },
+
+  {
+    out: post(MTLS),
+    alt: 'Kubernetes issues a certificate to a client and to a server. The two talk over a locked connection, and an attacker who watches it is blocked',
+    svg: (() => {
+      const pod = (cx, label) => box(cx - 85, 235, 170, 170, { color: C.teal }) + icon('box', cx, 320, 88) + text(label, cx, 452, 34);
+      // Kubernetes issues a certificate to each side.
+      const issue = (cx, edge, badge) => curve(`M${edge} 110 H${cx} V200`) + arrow(cx, 200, cx, 219)
+        + circle(badge, 110, 38) + icon('file-badge', badge, 110, 42);
+      return logo('kubernetes', 600, 110, 104)
+        + issue(300, 536, 430) + issue(900, 664, 770)
+        + pod(300, 'client') + pod(900, 'server')
+        + arrow(401, 320, 799, 320, { both: true })
+        + circle(600, 320, 58) + icon('lock', 600, 320, 60)
+        // The attacker watches the connection and gets nothing.
+        + arrow(600, 440, 600, 394, { color: C.red, dashed: true, head: false })
+        + circle(600, 486, 42, { color: C.red }) + icon('eye', 600, 486, 46, C.red)
+        + text('attacker', 600, 574, 32, { color: C.red });
+    })(),
+  },
+  // The four diagrams of the mutual TLS post.
+  {
+    out: figure(MTLS, 'pieces'),
+    background: 'white',
+    alt: 'A certificate authority issues a client certificate to the client and a serving certificate to the server. Each one verifies the other with the trust bundle, and the two talk over mutual TLS, with rotation and authorization',
+    svg: () => {
+      const left = 235;
+      const right = 965;
+      let out = card(600, 86, CARD.width, '1. Certificate authority (signer)', null, { color: C.dim })
+        + card(600, 544, CARD.width, '4. Trust bundle (CA certificates)', null, { color: C.dim })
+        + card(left, 315, 410, 'Client', '3. client certificate and key', { color: C.teal })
+        + card(right, 315, 410, 'Server', '2. serving certificate and key', { color: C.teal });
+      out += arrow(452, 315, 748, 315, { both: true }) + text('mutual TLS', 600, 297, 26, { color: C.teal })
+        + text('5. rotation', 600, 352, 22, { color: C.dim }) + text('6. authorization', 600, 382, 22, { color: C.dim });
+      [[left, 330, 18, 'start'], [right, 870, -18, 'end']].forEach(([x, edge, offset, anchor], i) => {
+        out += curve(`M${edge} 86 H${x} V240`) + arrow(x, 240, x, 259)
+          + text('issues', x + offset, 186, 22, { color: C.teal, anchor });
+        out += curve(`M${edge} 544 H${x} V390`) + arrow(x, 390, x, 371)
+          + text(i === 0 ? 'verifies the server' : 'verifies the client', x + offset, 452, 22, { color: C.teal, anchor });
+      });
+      return out;
+    },
+  },
+  {
+    out: figure(MTLS, 'cluster-trust-bundle'),
+    background: 'white',
+    ...NARROW,
+    alt: 'A signer or an operator writes the CA certificates to a ClusterTrustBundle, a cluster-scoped object. The kubelet on each node keeps the ca.crt file up to date in a pod in namespace A and in a pod in namespace B',
+    svg: () => {
+      const top = 30;
+      const bottom = top + 3 * CARD.height + 2 * CARD.gap;
+      const fork = bottom + 41;
+      const pods = bottom + 82 + CARD.height / 2;
+      const cx = NARROW.width / 2;
+      const [a, b] = [cx - 170, cx + 170];
+      return chain([
+        ['Signer or operator', 'writes the CA certificates', C.dim],
+        ['ClusterTrustBundle', 'cluster-scoped', C.blue],
+        ['kubelet on each node', 'keeps the file up to date', C.blue],
+      ], ['', ''], top)
+        + curve(`M${cx} ${bottom + 10} V${fork} M${a} ${fork} H${b}`)
+        + arrow(a, fork, a, bottom + 72) + arrow(b, fork, b, bottom + 72)
+        + card(a, pods, 310, 'Pod in namespace A', 'ca.crt', { color: C.teal, mono: true })
+        + card(b, pods, 310, 'Pod in namespace B', 'ca.crt', { color: C.teal, mono: true });
+    },
+  },
+  {
+    out: figure(MTLS, 'pod-certificate'),
+    background: 'white',
+    ...NARROW,
+    alt: 'The kubelet generates the key and creates a PodCertificateRequest with the pod, the ServiceAccount, the node, and the public key. A signer controller, yours or third-party, issues the certificate. The kubelet gets the certificate chain, and writes and renews the credentials.pem file of the pod',
+    svg: () => chain([
+      ['Signer controller', 'yours or third-party', C.dim],
+      ['PodCertificateRequest', 'pod, ServiceAccount, node, public key', C.blue],
+      ['kubelet', 'generates the key', C.blue],
+      ['Pod', 'credentials.pem', C.teal, true],
+    ], ['issues the certificate', { left: ['up', 'creates'], right: ['down', 'certificate chain'] }, 'writes and renews'], 41),
+  },
+  {
+    out: figure(MTLS, 'service-serving-signer'),
+    background: 'white',
+    ...NARROW,
+    alt: 'The server pod asks for the names of its Services with a PodCertificateRequest. The service-serving signer of the kube-controller-manager issues a certificate for orders.shop.svc, and publishes its CA as a ClusterTrustBundle that the client pod mounts as ca.crt',
+    svg: () => chain([
+      ['Server pod', 'asks for the names of its Services', C.teal],
+      ['kube-controller-manager', 'service-serving signer', C.blue],
+      ['ClusterTrustBundle', "the signer's CA", C.blue],
+      ['Client pod', 'ca.crt', C.teal, true],
+    ], [{ left: ['down', 'PodCertificateRequest'], right: ['up', 'certificate for\norders.shop.svc'] }, 'publishes', ''], 41),
   },
 
   // -------------------------------------------------------------------------

@@ -115,3 +115,41 @@ If the installation succeeded, the **Deploy Dev Environment** dialog shows a **G
 </p>
 
 When you select it, you see the repositories that your GitHub App can access. [Deploy from the Okteto UI](application-environments/deploy.mdx#deploying-from-the-okteto-ui) explains how to deploy a repository, and [Integrations](user-settings/integrations.mdx) how each user connects their GitHub account.
+
+## Git Credential Helper
+
+The Okteto Git credential helper gives Git the credentials for private GitHub repositories when the commands of your Okteto Manifest run in the cluster: in Okteto pipelines, and with [Remote Execution](reference/remote-execution.mdx). Each time Git clones or fetches a repository from `github.com` over HTTPS, it asks Okteto for a token, and Okteto creates one with the GitHub App that can only read that repository. These tokens aren't stored in your Namespaces, and Okteto no longer puts GitHub tokens in clone URLs. This covers the repository you deploy, its submodules, and any repository your commands clone.
+
+Git gets a token when the user who runs the deploy has [connected their GitHub account](user-settings/integrations.mdx), and that account can access an installation of the GitHub App that covers the repository:
+
+- On an installation in a GitHub organization, the user gets a token for every repository the installation covers.
+- On an installation in a personal GitHub account, the user only gets a token for the repositories they can read in GitHub.
+- [Admin access tokens](admin/admin-access-tokens.mdx) get a token for every repository the GitHub App covers.
+
+The helper only works with repositories on `github.com`. Clones over SSH don't use it.
+
+### Enabling the Git Credential Helper
+
+The Git credential helper is disabled by default. It needs the GitHub integration, set up as [Configuration Steps](#configuration-steps) describes, and Okteto CLI 3.26.0 or later. Okteto pipelines use the Okteto CLI version that comes with the Okteto chart, and Remote Execution uses the version on the machine that runs `okteto deploy`, `okteto destroy`, or `okteto test`.
+
+Before you enable it, check the [changes to existing pipelines](#changes-to-existing-pipelines). Then set `gitCredentialHelper.enabled` in your Helm configuration file:
+
+```yaml
+gitCredentialHelper:
+  enabled: true
+```
+
+Run the following command to apply it:
+
+```bash
+helm upgrade okteto okteto/okteto -f config.yaml --namespace=okteto
+```
+
+### Changes to Existing Pipelines
+
+Nothing changes while `gitCredentialHelper.enabled` is `false`. When you enable it:
+
+- **No token in the clone URL**: The commands of your Okteto Manifest no longer find a GitHub token in the remote URL of the cloned repository or in the `GITHUB_REPOSITORY` variable. That token had every permission of the GitHub App, and the helper's tokens can only read one repository, so commands that called the GitHub API with it stop working.
+- **Private submodules on personal installations**: On an installation of the GitHub App in a personal GitHub account, a deploy fails when the user who runs it can't read one of its private submodules in GitHub.
+- **Other credential helpers**: The Okteto Git credential helper replaces any other Git credential helper for `github.com` in the image where your commands run.
+- **Users of the old GitHub integration**: Users whose GitHub account is still linked to Okteto through the old GitHub OAuth integration no longer clone private repositories with their OAuth token. They must connect their GitHub account again with **Connect** or **Configure** in [**Settings > Integrations**](user-settings/integrations.mdx). Until they do, their clones of private repositories over HTTPS fail, and the logs tell them to connect it again.

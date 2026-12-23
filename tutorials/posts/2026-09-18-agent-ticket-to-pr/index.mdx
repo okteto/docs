@@ -7,9 +7,9 @@ image: ./img/cover.jpg
 image_alt: "An issue goes to an AI agent, which opens a pull request"
 ---
 
-[Autonomous Workflows](/docs/agentic/autonomous-workflows/) let an agent own a task end to end: deploy an environment, write the code, run the tests against live services, and open a pull request. Running that loop in CI turns a ticket into a reviewable pull request without a developer in the loop.
+[Autonomous Workflows](/docs/coding-agents/autonomous-workflows/) let an agent own a task end to end: deploy an environment, write the code, run the tests against live services, and open a pull request. Running that loop in CI turns a ticket into a reviewable pull request without a developer in the loop.
 
-This tutorial wires up that pipeline for the [Movies](https://github.com/okteto/movies) sample application. You add a GitHub Actions workflow that runs [Claude Code](https://code.claude.com) headless with the [Okteto plugin](https://github.com/okteto/okteto-agent-skills) loaded. Adding the `agent` label to an issue starts a run: the agent creates its own Namespace, deploys the environment, implements the change, runs the `e2e` test container, smoke-tests the live endpoints, and opens a pull request with the environment URL in the body.
+This tutorial wires up that pipeline for [Kube Movies](https://github.com/okteto/getting-started), the sample application of the [quickstart](/docs/get-started/quickstart/). You add a GitHub Actions workflow that runs [Claude Code](https://code.claude.com) headless with the [Okteto plugin](https://github.com/okteto/okteto-agent-skills) loaded. Adding the `agent` label to an issue starts a run: the agent creates its own Namespace, deploys the environment, implements the change, runs the `e2e` test container, smoke-tests the live endpoints, and opens a pull request with the environment URL in the body.
 
 The agent runs light on the GitHub Actions runner, and the application runs in its own Namespace, where the agent verifies its change: the decoupled design of [How to Run AI Coding Agents on Kubernetes](/blog/how-to-run-ai-coding-agents-on-kubernetes/).
 
@@ -17,7 +17,7 @@ The agent runs light on the GitHub Actions runner, and the application runs in i
 
 ## Prerequisites
 
-- A [Personal Access Token](/docs/core/credentials/personal-access-tokens/) for your Okteto instance, and the instance URL
+- A [Personal Access Token](/docs/user-settings/personal-access-tokens/) for your Okteto instance, and the instance URL
 - An [Anthropic API key](https://console.anthropic.com/)
 - A [GitHub](https://github.com) account
 
@@ -27,9 +27,9 @@ The agent deploys a Development Environment into a Namespace it creates, using `
 
 ## The Sample Application
 
-Fork the [Movies](https://github.com/okteto/movies) repository to your GitHub account.
+Fork the [Kube Movies](https://github.com/okteto/getting-started) repository to your GitHub account.
 
-The repository already has an `okteto.yaml` that builds six images (`frontend`, `catalog`, `rent`, `api`, `worker`, `tests`), deploys the five services with Helm alongside PostgreSQL, Kafka, and MongoDB, and defines an `e2e` test container that runs the `tests` image with Playwright. The agent reads this manifest to discover what to build, deploy, and test, so you don't hardcode service names anywhere in the pipeline.
+The repository already has an `okteto.yaml` that builds two images (`api` and `frontend`), deploys them with a Helm chart alongside MongoDB, and defines an `e2e` test that runs Playwright against the deployed application. The agent reads this manifest to discover what to build, deploy, and test, so you don't hardcode service names anywhere in the pipeline.
 
 GitHub disables workflows on forks by default. Open the **Actions** tab of your fork and click **I understand my workflows, go ahead and enable them**.
 
@@ -48,7 +48,7 @@ Under the **Secrets** tab:
 | Secret | Value |
 |--------|-------|
 | `ANTHROPIC_API_KEY` | The Anthropic API key that Claude Code runs on |
-| `OKTETO_TOKEN` | A [Personal Access Token](/docs/core/credentials/personal-access-tokens/) for the Okteto account the pipeline deploys as |
+| `OKTETO_TOKEN` | A [Personal Access Token](/docs/user-settings/personal-access-tokens/) for the Okteto account the pipeline deploys as |
 
 Under the **Variables** tab:
 
@@ -223,7 +223,7 @@ Commit the file to the `main` branch of your fork. Workflows triggered by the `i
 
 ### Loading the Plugin in CI
 
-CI cannot run the interactive `/plugin install` flow described in [Agentic Workflows](/docs/agentic/). Instead the workflow checks the plugin repository out next to your application and points Claude Code at it:
+CI cannot run the interactive `/plugin install` flow described in [Agentic Workflows](/docs/coding-agents/). Instead the workflow checks the plugin repository out next to your application and points Claude Code at it:
 
 ```yaml
 - uses: actions/checkout@v7
@@ -244,19 +244,19 @@ That gives the headless run the same skills and guard hooks a developer gets fro
 
 The branch drives the Namespace name: `agent/issue-42` becomes `agent-issue-42`. Because the mapping is deterministic, the `cleanup` job re-derives the Namespace from the pull request's head branch without storing state anywhere.
 
-Every `okteto` command in the prompt carries `-n <namespace>`. The agent does not run `okteto namespace use`, which would switch the active Namespace in the machine-wide Okteto context and race with any concurrent run. The per-command flag never mutates shared state, so parallel issues cannot overwrite each other's environments. [Worktree isolation](/docs/agentic/best-practices/#worktree-isolation) covers the same pattern for developers running several checkouts locally.
+Every `okteto` command in the prompt carries `-n <namespace>`. The agent does not run `okteto namespace use`, which would switch the active Namespace in the machine-wide Okteto context and race with any concurrent run. The per-command flag never mutates shared state, so parallel issues cannot overwrite each other's environments. [Worktree isolation](/docs/coding-agents/recommendations/#worktree-isolation) covers the same pattern for developers running several checkouts locally.
 
 ### Timeouts
 
-`okteto deploy --wait` and `okteto build` routinely outrun Claude Code's default two-minute command timeout, especially on the Movies app, which builds six images. `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` raise that ceiling to 10 and 30 minutes. Scale them with your own environment's deploy time, along with the job-level `timeout-minutes`.
+`okteto deploy --wait` and `okteto build` routinely outrun Claude Code's default two-minute command timeout. `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` raise that ceiling to 10 and 30 minutes. Scale them with your own environment's deploy time, along with the job-level `timeout-minutes`.
 
 ## Running the Pipeline
 
 Open a new issue in your fork describing a small, testable change. For example:
 
-> **Title:** Add a `/health` endpoint to the api service
+> **Title:** Add a `GET /api/movies/:id` endpoint to the api service
 >
-> **Body:** The api service should expose `GET /health` returning HTTP 200 with a JSON body containing the service status. Add a test that covers it.
+> **Body:** The api service should expose `GET /api/movies/:id`, returning the movie with that id as JSON, or HTTP 404 if no movie has that id. Add a test that covers it.
 
 Apply the `agent` label. The workflow starts immediately.
 
@@ -323,7 +323,7 @@ The workflow itself is application-agnostic; everything it knows about your serv
 
 **The run fails at `gh pr create`.** Enable **Allow GitHub Actions to create and approve pull requests** in **Settings > Actions > General**.
 
-**The agent hangs, then the job times out.** Something invoked `okteto up`. The guard hook denies it, but a custom prompt that insists on it stalls the run. Autonomous runs use `okteto deploy`, `okteto build`, and `okteto test` only, as listed in the [command rules](/docs/agentic/best-practices/#command-rules).
+**The agent hangs, then the job times out.** Something invoked `okteto up`. The guard hook denies it, but a custom prompt that insists on it stalls the run. Autonomous runs use `okteto deploy`, `okteto build`, and `okteto test` only, as listed in the [command rules](/docs/coding-agents/recommendations/#command-rules).
 
 **A deploy or build step is killed mid-run.** Raise `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS`, and check that `timeout-minutes` on the job leaves room for the full deploy-test loop.
 

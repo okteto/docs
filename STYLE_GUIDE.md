@@ -217,6 +217,8 @@ Diagrams are symmetric. Before you publish one, check that every box has the sam
 
 Never hardcode the Okteto CLI, Helm chart, or Kubernetes versions. Import them from `src/content/variables.json` (`import variables from '../variables.json';`, with the path relative to the page) and write `{variables.cliVersion}`, or `${variables.cliVersion}` inside a template literal.
 
+Don't say which Okteto version a feature is available from ("available in Okteto chart version 1.26 and later", "Since Okteto 1.16", "starting with Okteto 1.48"). The docs are versioned: if a page documents a feature, that version supports it. Version numbers belong in the release notes and in the upgrade guide, which explain what changes between versions. A minimum version of the Okteto CLI is different, because the Okteto CLI is released apart from the chart: state it where a feature needs one.
+
 ### Videos
 
 Don't embed or link videos, such as YouTube tutorials or recordings of the product. They go out of date as soon as the product or its UI changes, and nobody updates them. Explain the steps in text, with screenshots or diagrams where they help.

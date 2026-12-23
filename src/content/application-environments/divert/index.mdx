@@ -29,19 +29,19 @@ A full replica is still the better fit when you need control over every service,
 
 ## How Divert Works
 
-Divert routes each request by the divert header it carries: the `baggage` header with the key `okteto-divert=<namespace>`. In the Movies application, Cindy works on the rent service:
+Divert routes each request by the divert header it carries: the `baggage` header with the key `okteto-divert=<namespace>`. In the Movies application, Cindy works on the catalog service:
 
 <Image
   src={require("@site/static/img/divert-overview.webp").default}
   mobileSrc={require("@site/static/img/divert-overview-mobile.webp").default}
-  alt="Requests to the API gateway of staging go to the shared services. Requests with baggage okteto-divert=cindy reach Cindy's rent service, which uses its own MongoDB database and calls the shared catalog service"
+  alt="Requests to the API gateway of staging go to the shared services. Requests with baggage okteto-divert=cindy go through the shared rent service, and the calls to the catalog service reach Cindy's catalog service, which uses its own MongoDB database"
   borderless
 />
 
 1. The Shared Namespace, `staging`, runs the complete application. Requests enter through the API gateway.
-2. Cindy deploys the rent service and its MongoDB database in her Overlay Namespace, `cindy`.
-3. When the API gateway calls the rent service, requests with Cindy's divert header (`baggage: okteto-divert=cindy`) reach her rent service.
-4. Cindy's rent service calls the catalog service. She didn't deploy it, so the call reaches the shared catalog service.
+2. Cindy deploys the catalog service and its MongoDB database in her Overlay Namespace, `cindy`.
+3. A request with Cindy's divert header (`baggage: okteto-divert=cindy`) enters through the API gateway, which calls the rent service. Cindy didn't deploy it, so the call reaches the shared rent service.
+4. The shared rent service calls the catalog service and [forwards the divert header](application-environments/divert/header-propagation.mdx). Divert routes the call to Cindy's catalog service, and does the same when the API gateway calls the catalog service.
 5. Every other service, and every request without Cindy's divert header, is served by the Shared Namespace.
 
 Several Overlay Namespaces can use the same Shared Namespace at the same time. Each one only sees its own changes, and the Shared Namespace is not affected by any of them. An Overlay Namespace can also run several overlay services: they call each other directly, and use the Shared Namespace for everything else.
