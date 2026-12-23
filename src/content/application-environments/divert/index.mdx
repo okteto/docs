@@ -56,7 +56,7 @@ Several Overlay Namespaces can use the same Shared Namespace at the same time. E
 | **TLS and other protocols** | With the Gateway API driver, calls between services that use TLS, and protocols other than HTTP, aren't routed by the divert header: they reach the service that their DNS name resolves to |
 | **Message queues** | Divert doesn't intercept message brokers such as Kafka, RabbitMQ, or SQS. [Queue Splitting](application-environments/divert/queue-splitting.mdx) keeps each message in its namespace: deploy a subsystem with its own broker, or filter messages by the divert header |
 | **Databases** | Divert doesn't split databases. [Data Cloning](application-environments/divert/data-cloning.mdx) gives your Overlay Namespace its own copy, either empty, restored from a Volume Snapshot, or cloned with copy-on-write |
-| **Drivers** | The Gateway API driver, the default, doesn't need a service mesh: Okteto injects its divert proxy as a sidecar in the pods of the Shared Namespace, and the divert proxy routes their calls to other services by the divert header. The VirtualServices driver adds the routing rules to your Istio VirtualServices |
+| **Drivers** | The Gateway API driver, the default, doesn't need a service mesh: Okteto injects its divert proxy as a sidecar in the pods that call other services, and the divert proxy routes their calls by the divert header. If your cluster has one that implements Gateway API, it can route them instead. The VirtualServices driver adds the routing rules to your Istio VirtualServices |
 | **Shared Namespace** | A namespace managed by Okteto, such as a Preview Environment your CI redeploys on every merge. It can also be a namespace that Okteto doesn't manage in the same cluster, such as an existing staging namespace: with the Gateway API driver, contact Okteto support to set it up. See [Shared Namespace](application-environments/divert/shared-namespace.mdx) |
 
 ## Concepts
@@ -66,7 +66,7 @@ Several Overlay Namespaces can use the same Shared Namespace at the same time. E
 - **Shared services** and **overlay services**: the services deployed in the Shared Namespace and in an Overlay Namespace.
 - **Subsystem**: a group of services that belong together and that you deploy as a unit, such as an API, its workers, its queues, and its databases.
 - **Divert header**: the [`baggage`](https://www.w3.org/TR/baggage/) header with the key `okteto-divert=<namespace>`, where `<namespace>` is the Overlay Namespace. Requests with the divert header reach the overlay service when one exists, and the shared service otherwise.
-- **Divert proxy**: the sidecar that Okteto injects in the pods of a Shared Namespace with the Gateway API driver. It routes the calls that those pods make to other services by the divert header. See [Divert Proxy](application-environments/divert/shared-namespace.mdx#divert-proxy).
+- **Divert proxy**: the sidecar that Okteto injects in the pods with the `divert.okteto.com: "true"` annotation, with the Gateway API driver. It routes the calls that those pods make to other services by the divert header. See [Divert Proxy](application-environments/divert/shared-namespace.mdx#divert-proxy).
 - **Header Propagation**: forwarding the `baggage` header from each incoming request to the requests and messages it triggers, so the divert header reaches every service in the call chain, including the consumers of your queues.
 - **Queue Splitting**: making sure each message is consumed by the namespace it belongs to.
 - **Data Cloning**: giving an Overlay Namespace its own copy of a database, instead of writing to the shared one.
@@ -100,7 +100,7 @@ If your services are exposed with Ingress resources, contact Okteto support. The
 ## Divert Pages
 
 - [Quickstart](application-environments/divert/quickstart.mdx): deploy a sample application in a Shared Namespace and one of its subsystems in an Overlay Namespace.
-- [Shared Namespace](application-environments/divert/shared-namespace.mdx): create and maintain the namespace that runs the complete application, and inject the divert proxy in its pods.
+- [Shared Namespace](application-environments/divert/shared-namespace.mdx): create and maintain the namespace that runs the complete application, and inject the divert proxy in the pods that need it.
 - [Overlay Namespace](application-environments/divert/overlay-namespace.mdx): enable Divert in your Okteto Manifest, how it works, and how to access your overlay service endpoints.
 - [Header Propagation](application-environments/divert/header-propagation.mdx): forward the divert header between your services.
 - [Queue Splitting](application-environments/divert/queue-splitting.mdx): keep each message in the namespace it belongs to.
@@ -118,7 +118,7 @@ Yes. The overlay services of an Overlay Namespace call each other directly, and 
 
 ### Do I need a service mesh to use Divert?
 
-No. With the Gateway API driver, the default, Okteto injects its own divert proxy in the pods of the Shared Namespace, and the pods of your Overlay Namespace don't need it. Only the VirtualServices driver needs a service mesh, Istio, in the Shared Namespace.
+No. With the Gateway API driver, the default, Okteto injects its own divert proxy in the pods that call other services. If your cluster already has Cilium or Istio, see [Service Meshes and Network Plugins](self-hosted/install/divert/index.mdx#service-meshes-and-network-plugins). Only the VirtualServices driver needs a service mesh, Istio, in the Shared Namespace.
 
 ### How many Overlay Namespaces can divert the same service?
 
@@ -128,6 +128,6 @@ There's no fixed limit. Each Overlay Namespace adds one routing rule to the serv
 
 Nothing until the pods are created again. The pods of the Shared Namespace keep the divert proxy they were created with, which keeps working, and get the new one the next time they are deployed. See [Divert Proxy Upgrades](self-hosted/install/divert/index.mdx#divert-proxy-upgrades).
 
-### Do the policies of my Gateway apply to the hosts of an Overlay Namespace?
+### Do the policies of my Gateway apply to the diverted requests?
 
-The ones attached to the Gateway do. The ones attached to an HTTPRoute of the Shared Namespace don't, because the hosts of an Overlay Namespace are served by copies of that HTTPRoute in the Overlay Namespace. See the limits of the [Gateway API driver](self-hosted/install/divert/index.mdx#gateway-api).
+The ones attached to the Gateway do. The ones attached to an HTTPRoute of the Shared Namespace by name don't, because Divert routes the requests with a divert header with copies of that HTTPRoute. The ones that select HTTPRoutes by label do. See the [limits](self-hosted/install/divert/index.mdx#limits) of the Gateway API driver.

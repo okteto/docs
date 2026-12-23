@@ -32,15 +32,12 @@ cd messages
 
 ## Shared Namespace
 
-The Shared Namespace runs the whole application. Create it, enable the divert proxy in it, and deploy the application:
+The Shared Namespace runs the whole application. Create it and deploy the application:
 
 ```bash
 okteto namespace create staging
-kubectl annotate namespace staging divert.okteto.com=true
 okteto deploy --wait
 ```
-
-The `divert.okteto.com=true` annotation tells Okteto to inject the divert proxy, a sidecar, in every pod created in the namespace. The divert proxy routes the calls between services by their `baggage` header. Annotate the namespace before you deploy: a pod that is already running only gets the divert proxy when it's created again.
 
 `okteto deploy` uses the Okteto Manifest at the root of the repository, which deploys the three subsystems by deploying the Okteto Manifest of each one. The Okteto Manifest of each subsystem has a `divert` section, and the `--divert=false` flag ignores it, because the Shared Namespace runs the whole application:
 
@@ -57,18 +54,16 @@ deploy:
 
 The application is available at `https://messages-staging.<your-okteto-domain>`. Run `okteto endpoints` to see the endpoints of the namespace.
 
-### Pods Without the Divert Proxy
+### Divert Proxy
 
-A pod can override the annotation of its namespace with the same annotation in its pod template: `"false"` leaves the pod without the divert proxy, and `"true"` adds it in a namespace without the annotation. In Messages, the PostgreSQL databases and RabbitMQ set it to `"false"`:
+`delivery-api` and `delivery-worker` call `accounts-grpc`, a service of another subsystem. Their pod templates have the `divert.okteto.com: "true"` annotation, so Okteto injects the divert proxy in them, a sidecar that routes their calls by the `baggage` header:
 
-```yaml title="delivery/chart/templates/delivery-postgresql.yaml"
+```yaml title="delivery/chart/templates/delivery-api.yaml"
       annotations:
-        # This pod makes no calls to other services, so it doesn't need the
-        # sidecar of Okteto Divert, even in a namespace that enables it.
-        divert.okteto.com: "false"
+        divert.okteto.com: "true"
 ```
 
-Do the same for your data stores, and for any other pod that makes no HTTP or gRPC calls to other services: the divert proxy has nothing to route there, and the pod runs with one container less.
+In your own application, do the same for the workloads that call other services over HTTP or gRPC. The rest of Messages, such as the PostgreSQL databases and RabbitMQ, doesn't call other services, so it doesn't have the annotation.
 
 ## Overlay Namespace
 

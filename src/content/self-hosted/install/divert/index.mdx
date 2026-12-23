@@ -4,7 +4,7 @@ description: Cluster requirements to enable Divert with the Okteto divert proxy 
 sidebar_label: Divert
 ---
 
-Divert needs a component in each Shared Namespace that routes the calls between its services by the divert header, and sends the ones that carry a divert header to the overlay services. Okteto provides that component with the default driver, the divert proxy, or uses Istio with the VirtualServices driver. Once the cluster meets the requirements of a driver, developers can use Divert from their Okteto Manifests, as described in [Overlay Namespace](application-environments/divert/overlay-namespace.mdx).
+Divert needs a component that routes the calls between the services of each Shared Namespace by the divert header, and sends the ones that carry a divert header to the overlay services. Okteto provides that component with the default driver, the divert proxy, or uses the service mesh of your cluster. Once the cluster meets the requirements of a driver, developers can use Divert from their Okteto Manifests, as described in [Overlay Namespace](application-environments/divert/overlay-namespace.mdx).
 
 :::info Talk to us
 Gateway controllers, network plugins, and network policies are configured differently in every cluster, and their setup can add steps to enabling Divert. This page covers the common setups. [Talk to us](https://www.okteto.com/contact/) and we'll guide you through your cluster's configuration.
@@ -14,46 +14,80 @@ Gateway controllers, network plugins, and network policies are configured differ
 
 Okteto supports two drivers to route the requests with a divert header to the overlay services:
 
-- **Gateway API**: the default. Okteto injects its own divert proxy as a sidecar in the pods of the Shared Namespace, and creates the routing rules as Gateway API `HTTPRoute` resources. It doesn't need a service mesh.
+- **Gateway API**: the default. Okteto injects its own divert proxy as a sidecar in the pods that call other services, and creates the routing rules as Gateway API `HTTPRoute` resources. It doesn't need a service mesh, and works with the ones that implement Gateway API.
 - **VirtualServices**: for clusters that use Istio and applications that define their routing with VirtualServices. Okteto adds the routing rules to those VirtualServices.
 
 ### Gateway API
 
-With the Gateway API driver, the divert proxy routes the calls between services, and the Gateway controller of your Okteto instance routes the requests that enter through the endpoints of the Shared Namespace. The divert controller, installed by default (`divert.enabled` in your Okteto Helm values), keeps both in sync with the `divert` sections that developers deploy: there's no Helm value to enable. The `divert.originalDestinationHeader` Helm value of earlier versions isn't used anymore: remove it from your Okteto Helm values.
+With the Gateway API driver, the divert proxy routes the calls between services, and the Gateway controller of your Okteto instance routes the requests that enter through the endpoints of the Shared Namespace. The divert controller keeps both in sync with the `divert` sections that developers deploy. Okteto installs it when your application endpoints use Gateway API (`endpoints.dev.gatewayAPI.enabled`), unless you set `divert.enabled` to `false` in your Okteto Helm values. The `divert.originalDestinationHeader` Helm value of earlier versions isn't used anymore: remove it from your Okteto Helm values.
 
 The driver has these requirements:
 
-- **Gateway API for your application endpoints.** Your Okteto instance serves application endpoints with Gateway API, as described in [Migrate to Gateway API](self-hosted/manage/migrate-to-gateway-api.mdx), and the Shared Namespace exposes its endpoints with [HTTPRoutes](application-environments/endpoints/httproutes.mdx). A request that enters through an Ingress isn't routed by the divert header: it reaches the shared service that the Ingress points to. The Gateway API CRDs (`v1`) must be installed in the cluster: the divert controller starts once they are.
+- **Gateway API for your application endpoints.** Your Okteto instance serves application endpoints with Gateway API, as described in [Migrate to Gateway API](self-hosted/manage/migrate-to-gateway-api.mdx), and the Shared Namespace exposes its endpoints with [HTTPRoutes](application-environments/endpoints/httproutes.mdx). A request that enters through an Ingress isn't routed by the divert header: it reaches the shared service that the Ingress points to. The CRDs of Gateway API 1.5 or later must be installed in the cluster: without them the divert controller doesn't start, and its logs say what is missing.
+- **A Gateway controller that supports regular expressions in header matches.** Divert finds the divert header among the other entries of the `baggage` header with a regular expression. Envoy Gateway, Istio, and Cilium support them. The classic Application Load Balancers of GKE (`gke-l7-gxlb`) only support exact matches.
 - **A Shared Namespace managed by Okteto.** To use a namespace that Okteto doesn't manage as a Shared Namespace, contact Okteto support: they guide you through the setup.
-- **The `NET_ADMIN` capability for one init container.** The divert proxy adds an init container to each pod, which redirects the pod's connections to Service IPs to the divert proxy. It's the only container that needs `NET_ADMIN`. If a policy of your cluster forbids that capability, allow it in the Shared Namespaces.
-- **Cilium with kube-proxy replacement:** set `socketLB.hostNamespaceOnly=true` in your Cilium configuration. Without it, Cilium resolves Service IPs before the connections reach the divert proxy: no request is diverted, and nothing fails.
+- **The `NET_ADMIN` capability for one init container.** The divert proxy adds an init container to each pod, which redirects the pod's connections to Service IPs to the divert proxy. It's the only container that needs `NET_ADMIN`. If a policy of your cluster forbids that capability, allow it in the Shared Namespaces, or use a [service mesh](#service-meshes-and-network-plugins) instead of the divert proxy.
 
 :::info Applications exposed with Ingress
 If your services are exposed with Ingress resources, contact Okteto support. They guide you through enabling Divert for your application.
 :::
 
-The divert proxy isn't injected in pods that use the host network.
+To inject the divert proxy in a pod, set the `divert.okteto.com: "true"` annotation in its pod template. Annotate the workloads of your application that call other services over HTTP or gRPC, as described in [Divert Proxy](application-environments/divert/shared-namespace.mdx#divert-proxy):
 
-To inject the divert proxy in the pods of a Shared Namespace, annotate the namespace with `divert.okteto.com: "true"`. For a Shared Namespace named `staging`:
-
-```bash
-kubectl annotate namespace staging divert.okteto.com=true
+```yaml
+spec:
+  template:
+    metadata:
+      annotations:
+        divert.okteto.com: "true"
 ```
 
-The annotation applies to the pods created after you set it, and a pod can opt out with the same annotation set to `"false"`. [Divert Proxy](application-environments/divert/shared-namespace.mdx#divert-proxy) explains how to restart the running pods and which pods to exclude. The annotation also shares the Services and HTTPRoutes of the namespace: Divert only applies to what its owner shares, and [Shared Services](application-environments/divert/shared-namespace.mdx#shared-services) explains how to share, or keep out, a single Service or HTTPRoute. Overlay Namespaces don't need the divert proxy, and you don't need to configure anything for them: Okteto adds the Shared Namespace to the DNS search list of the pods it deploys in an Overlay Namespace, so a call by service name reaches the overlay service if it's deployed there, and the shared service otherwise.
+You don't need to configure anything for Overlay Namespaces: Okteto adds the Shared Namespace to the DNS search list of the pods it deploys in an Overlay Namespace, so a call by service name reaches the overlay service if it's deployed there, and the shared service otherwise.
 
-The driver has these limits:
+#### Service Meshes and Network Plugins
+
+The routing rules of Divert are HTTPRoutes attached to the services of the Shared Namespace. The divert proxy applies them in any cluster, and a service mesh that implements Gateway API can apply them instead:
+
+| Cluster | What diverts the calls between services |
+|---|---|
+| **No service mesh** | The divert proxy |
+| **Cilium with kube-proxy replacement** | The divert proxy, with `socketLB.hostNamespaceOnly=true` in your Cilium configuration. Without it, Cilium resolves Service IPs before the connections reach the divert proxy: no request is diverted, and nothing fails |
+| **Cilium with `gatewayAPI.enabled=true`** | Cilium, for the services with one port. Cilium [mixes the ports](https://github.com/cilium/cilium/issues/49288) of the services with several ones, so the pods that call them need the divert proxy |
+| **Istio with sidecars** | Istio, in the pods with its sidecar |
+| **Istio in ambient mode** | Istio, if the services of the Shared Namespace have a [waypoint](https://istio.io/latest/docs/ambient/usage/waypoint/). Otherwise, the divert proxy |
+
+A pod can have both the divert proxy and the sidecar of Istio, with mutual TLS or without it, so you don't need to remove the annotation from your application in the clusters with Istio.
+
+The `ServiceTraffic` condition in the status of a Divert tells what routes the calls to its service, or that nothing does:
+
+```bash
+kubectl describe diverts -n cindy
+```
+
+#### Hosts of the Shared Namespace
+
+For the requests that enter through the hosts of the Shared Namespace, Divert creates HTTPRoutes in the Shared Namespace that send the ones with a divert header to the overlay services. If your Gateway already sends its requests through a service mesh that diverts them, such as Istio in ambient mode with the `istio.io/ingress-use-waypoint` label, you don't need them, and you can disable them in your Okteto Helm values:
+
+```yaml
+divert:
+  sharedHosts:
+    enabled: false
+```
+
+#### Limits
 
 - The divert proxy routes HTTP/1.1, HTTP/2 without TLS, and gRPC calls. Calls between services that use TLS, and other protocols, pass through it unchanged.
 - At the endpoints of the Shared Namespace, Divert routes the rules of `HTTPRoute` resources. `GRPCRoute` resources aren't supported.
-- A service with more than 16 ports can't be diverted: 16 is the maximum of backends that Gateway API allows in a routing rule.
+- Calls to headless services, and calls from pods that use the host network, aren't routed by the divert proxy: they reach the service that their DNS name resolves to.
 - A match of an HTTPRoute of the Shared Namespace that already has 16 header conditions, the maximum of Gateway API, isn't routed by the divert header: Divert can't add its own condition to it.
-- For the hosts of an Overlay Namespace, Divert creates copies of the diverted HTTPRoutes in the Overlay Namespace. A policy of your Gateway controller that targets an HTTPRoute of the Shared Namespace by name, such as an authentication policy, doesn't apply to those copies. Policies attached to the Gateway apply to them. The copies have the labels of the diverted HTTPRoute, except the ones of Okteto, Kubernetes, Helm and Argo CD, so a policy that selects HTTPRoutes by label applies to them if it's also deployed in the Overlay Namespace.
+- **Policies attached to an HTTPRoute by name don't apply to the diverted requests.** Divert routes them with copies of the HTTPRoute, so a policy of your Gateway controller that targets the HTTPRoute by name, such as an authentication or a rate limit policy, isn't enforced for the requests with a divert header. Attach the policy to the Gateway, or select the HTTPRoutes by label: the copies have the labels of the HTTPRoute, except `app.kubernetes.io/instance`, `app.kubernetes.io/managed-by`, and the ones of Okteto, Helm, Argo CD and Flux. [Private endpoints](application-environments/endpoints/private-endpoints.mdx) of Okteto stay private.
+- The dedicated endpoints that developers get with `hosts` are copies in the Overlay Namespace, so the policies that select HTTPRoutes by label only apply to them if they are also deployed there. `okteto deploy` fails for an HTTPRoute with filters of type `ExtensionRef`, or with the annotation `dev.okteto.com/gateway: "false"`.
+- Any developer can divert the services and publish the HTTPRoutes of any namespace managed by Okteto. Each Overlay Namespace only gets the requests whose divert header has its own name.
 - The divert proxy reads the first bytes of every connection that a pod opens to a Service, to tell HTTP from other protocols. With a protocol where the server sends the first bytes, such as MySQL or SMTP, each new connection waits 100 milliseconds before it passes through. If that matters for a pod that doesn't call other services over HTTP or gRPC, [leave it without the divert proxy](application-environments/divert/shared-namespace.mdx#divert-proxy).
 
 #### Divert Proxy Resources
 
-The divert proxy uses about 10Mi of memory, and up to 15Mi more in pods that send many requests to other services. Its CPU usage grows with the HTTP and gRPC requests that the pod sends to other services, and with the Overlay Namespaces that divert them. The defaults fit most pods, and you can change them in your Okteto Helm values:
+The divert proxy uses about 10Mi of memory, and up to 15Mi more in pods that call services diverted by many Overlay Namespaces. Each request in progress uses up to 80Ki more: raise the memory limit for pods with thousands of requests in progress, such as long streams. Its CPU usage grows with the HTTP and gRPC requests that the pod sends to other services, and with the Overlay Namespaces that divert them. The defaults fit most pods, and you can change them in your Okteto Helm values:
 
 ```yaml
 divert:
@@ -75,7 +109,15 @@ The divert proxy of a pod is the one of the Okteto version that was installed wh
 
 The image of the divert proxy is the Okteto backend image, and the pods of your Shared Namespaces pull it. If you mirror the Okteto images in a private registry, the nodes of your cluster must be able to pull from it, as described in [Air-Gapped Networks](self-hosted/manage/air-gapped.mdx): the `imagePullSecrets` of the Okteto Helm chart don't apply to the pods of your Namespaces. Keep the image of the previous version while pods use it: a pod that is rescheduled pulls it again.
 
-The divert proxy gets its routing rules from the divert controller over TLS. Okteto creates the certificate authority of that connection in the `<release-name>-divert-ca` Secret of the Okteto namespace the first time it's needed, and the divert proxies trust it from the moment their pod is created. Don't delete that Secret. If it's deleted, Okteto creates a new certificate authority, and the pods created before stop receiving new routing rules until they are restarted.
+The divert proxy gets its routing rules from the divert controller over TLS. Okteto creates the certificate authority of that connection in the `<release-name>-divert-ca` Secret of the Okteto namespace the first time it's needed, and the divert proxies trust it from the moment their pod is created. If the Secret is deleted, the divert controller creates it again with the same certificate authority. If the divert controller isn't running at that moment, Okteto creates a new certificate authority, and the pods created before stop receiving new routing rules until they are restarted.
+
+#### Disabling Divert
+
+Delete the Diverts of your cluster before you disable Divert, disable Gateway API for your application endpoints, or uninstall Okteto. Without the divert controller nothing removes the finalizer of the Diverts, and their namespaces can't be deleted:
+
+```bash
+kubectl delete diverts --all --all-namespaces
+```
 
 Gateway API is the default driver, so developers don't set any driver in their Okteto Manifest.
 
