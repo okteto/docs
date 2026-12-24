@@ -351,13 +351,18 @@ deploy:
   commands:
     - helm upgrade --install rentals rentals/chart --set api.image=${OKTETO_BUILD_RENT_IMAGE}
   divert:
-    namespace: ${SHARED_NAMESPACE:-staging}
+    services:
+      - name: rent
+        namespace: ${SHARED_NAMESPACE:-staging}
     hosts:
-      - movies-staging.okteto.example.com
+      - httpRoute: movies
+        namespace: ${SHARED_NAMESPACE:-staging}
 ```
 
-- `namespace`: the Shared Namespace. Services that the `deploy` section doesn't create are served by this namespace. Supports environment variable substitution.
-- `hosts` (optional): the hosts of the Shared Namespace that you use to reach the application. Okteto creates a dedicated endpoint for each of them in your Overlay Namespace, which adds your divert header automatically.
+- `services`: the services of the Shared Namespace that your Overlay Namespace replaces. Each entry has the `name` of the service and its `namespace`, the Shared Namespace. Requests for that service with your divert header go to the service with the same name in your Overlay Namespace. Services that aren't listed are served by the Shared Namespace.
+- `hosts` (optional): HTTPRoutes of the Shared Namespace that get a dedicated endpoint in your Overlay Namespace, which adds your divert header to every request. Each entry has the name of the `httpRoute` and its `namespace`. Without `hosts`, send your requests to the endpoints of the Shared Namespace with the `baggage: okteto-divert=<your-namespace>` header.
+
+The section needs at least one entry in `services` or in `hosts`. Each service and each HTTPRoute can only be listed once, even with different namespaces. The fields support environment variable substitution. The `namespace` field of earlier versions isn't supported: list the services you deploy in `services` instead.
 
 </TabItem>
 <TabItem value="istio">

@@ -10,7 +10,7 @@ import TabItem from '@theme/TabItem';
 
 An Overlay Namespace runs only the subsystems you're changing, and Divert routes every other request to the Shared Namespace. You configure it with the `divert` section of the Okteto Manifest.
 
-For each subsystem you change, deploy everything it owns: its API, its workers, its queues, and its databases. Keep two kinds of Okteto Manifests in your repository: one per subsystem, which deploys only the services you change, and one that deploys the whole application. Use the first one for your Overlay Namespace, and the second one to deploy the Shared Namespace, or when you need a full replica of the application.
+For each subsystem you change, deploy everything it owns: its API, its workers, its queues, and its databases, unless it uses a clone of the shared database or the shared database itself, as described in [Data Cloning](application-environments/divert/data-cloning.mdx). The [Divert quickstart](application-environments/divert/quickstart.mdx) does it with a sample application. Keep two kinds of Okteto Manifests in your repository: one per subsystem, which deploys only the services you change, and one that deploys the whole application. Use the first one for your Overlay Namespace, and the second one to deploy the Shared Namespace, or when you need a full replica of the application.
 
 ## Enabling Divert in Your Okteto Manifest
 
@@ -31,12 +31,18 @@ deploy:
     - name: Deploy the rentals subsystem
       command: helm upgrade --install rentals rentals/chart --set api.image=${OKTETO_BUILD_RENT_IMAGE} --set worker.image=${OKTETO_BUILD_WORKER_IMAGE}
   divert:
-    namespace: staging
+    services:
+      - name: rent
+        namespace: staging
+    hosts:
+      - httpRoute: movies
+        namespace: staging
 ```
 
-- **`namespace`**: the Shared Namespace. Every service that the `deploy` section doesn't create is served by this namespace.
+- **`services`**: the services of the Shared Namespace that your Overlay Namespace replaces. Each entry has the `name` of the service and its `namespace`, the Shared Namespace. Requests for that service with your divert header go to the service with the same name in your Overlay Namespace, so your `deploy` commands must create it. Every other service is served by the Shared Namespace.
+- **`hosts`** (optional): HTTPRoutes of the Shared Namespace that get a dedicated endpoint in your Overlay Namespace, such as `https://movies-<your-namespace>.<subdomain>`. Each entry has the name of the `httpRoute` and its `namespace`. Requests to that endpoint get your divert header automatically. Without `hosts`, you reach your overlay services through the endpoints of the Shared Namespace, as described in [Accessing Your Overlay Service Endpoints](#accessing-your-overlay-service-endpoints).
 
-The Gateway API driver is the default, so you don't need to set `driver`.
+The Gateway API driver is the default, so you don't need to set `driver`. The `divert` section needs at least one entry in `services` or in `hosts`. Each service and each HTTPRoute can only be listed once: two entries with the same name fail, even if their namespaces are different. The `namespace` field of earlier versions isn't supported: list the services you deploy in `services` instead.
 
 </TabItem>
 <TabItem value="istio">
@@ -64,20 +70,58 @@ deploy:
 </TabItem>
 </Tabs>
 
+## Deploying the Same Subsystem in the Shared Namespace
+
+The Shared Namespace runs every subsystem without Divert. There are two ways to deploy a subsystem with Divert in your Overlay Namespace and without it in the Shared Namespace:
+
+1. **Ignore the `divert` section in the Shared Namespace.** The Okteto Manifest of the subsystem has the `divert` section, and the Shared Namespace deploys it with the `--divert=false` flag:
+
+   ```yaml title="okteto.yaml"
+   deploy:
+     commands:
+       - name: Deploy the rent subsystem
+         command: okteto deploy -f rent/okteto.yaml --divert=false
+       - name: Deploy the catalog subsystem
+         command: okteto deploy -f catalog/okteto.yaml --divert=false
+   ```
+
+   The flag also applies to the `okteto deploy` commands that the `deploy` commands run, and to the `dependencies` that the command deploys. If the Okteto Manifest that deploys the whole application doesn't set the flag in its commands, run it with `okteto deploy --divert=false` instead. The flag doesn't remove the Divert configuration of a previous deploy.
+
+2. **Keep the `divert` section in its own Okteto Manifest.** The Okteto Manifest of the subsystem has no `divert` section. A second Okteto Manifest has it, and deploys the first one:
+
+   ```yaml title="rent/okteto.divert.yaml"
+   deploy:
+     commands:
+       - name: Deploy the rent subsystem
+         command: okteto deploy -f rent/okteto.yaml
+     divert:
+       services:
+         - name: rent
+           namespace: staging
+   ```
+
+   An `okteto deploy` command that runs in the `deploy` commands of an Okteto Manifest with a `divert` section uses that section if it deploys to the same Namespace, unless its own Okteto Manifest has one. Deploy `rent/okteto.divert.yaml` in your Overlay Namespace, and `rent/okteto.yaml` in the Shared Namespace.
+
 ## How Divert Works in Your Overlay Namespace
 
 When you enable Divert in your Okteto Manifest, `okteto deploy` runs the `deploy` commands and then:
 
 1. **Configures DNS.** With the Gateway API driver, Okteto adds the Shared Namespace to the DNS search list of your pods. A service name resolves to your Overlay Namespace first, and to the Shared Namespace if the service isn't deployed in yours. Your services call other services by name as usual.
-2. **Sets environment variables in your pods.** Every container of the pods you deploy gets `OKTETO_SHARED_ENVIRONMENT`, with the name of the Shared Namespace, and `OKTETO_DIVERTED_ENVIRONMENT`, with the name of your Overlay Namespace.
-3. **Routes the requests with your divert header.** With the Gateway API driver, Okteto creates an `HTTPRoute` in the Shared Namespace for each of your overlay services. With the VirtualServices driver, it adds the routing rules to the VirtualServices listed in `virtualServices`. Either way, requests that reach the Shared Namespace with your divert header go to your overlay services.
-4. **Creates dedicated endpoints.** With the Gateway API driver, an Ingress that you deploy in your Overlay Namespace with the same name as an Ingress of the Shared Namespace adds your divert header to every request it receives. With the VirtualServices driver, Okteto does the same for each VirtualService listed in `hosts`.
+2. **Sets environment variables in your pods.** Every container of the pods you deploy gets `OKTETO_OVERLAY_ENVIRONMENT`, with the name of your Overlay Namespace (`OKTETO_DIVERTED_ENVIRONMENT` in earlier versions), and `OKTETO_SHARED_ENVIRONMENT`. With the Gateway API driver, `OKTETO_SHARED_ENVIRONMENT` has the name of the Shared Namespace, or all of them separated by commas if your `divert` section lists services or hosts of several. With the VirtualServices driver, it's empty.
+3. **Routes the requests with your divert header.** With the Gateway API driver, Okteto creates an `HTTPRoute` in the Shared Namespace for each port of the services listed in `services`, and the divert proxies of the pods that call them, or your service mesh, use it to send the calls with your divert header to your overlay service. For each HTTPRoute of the Shared Namespace that sends requests to one of those services, Okteto also creates another HTTPRoute in the Shared Namespace with the same hosts, so the requests that enter through an endpoint of the Shared Namespace with your divert header go to your overlay service. With the VirtualServices driver, Okteto adds the routing rules to the VirtualServices listed in `virtualServices`. Either way, requests that reach the Shared Namespace with your divert header go to your overlay services.
+4. **Creates dedicated endpoints.** With the Gateway API driver, every HTTPRoute that your Okteto Manifest deploys adds your divert header to the requests it routes, and Okteto copies each HTTPRoute listed in `hosts` into your Overlay Namespace with its own host. If you deploy an HTTPRoute with the same name as one listed in `hosts`, Okteto uses yours instead of the copy. With the VirtualServices driver, every VirtualService that your Okteto Manifest deploys in your Overlay Namespace adds your divert header, and Okteto copies each VirtualService listed in `hosts`.
+
+Okteto applies this configuration every time you run `okteto deploy` with a manifest that has the `divert` section. An HTTPRoute or a VirtualService that you add to your Overlay Namespace any other way doesn't add your divert header: deploy it with an Okteto Manifest that has the `divert` section.
+
+With the Gateway API driver, `okteto deploy` fails with the reason if Okteto can't divert a service or a host, for example because it doesn't exist in the Shared Namespace, or because Divert isn't enabled in your Okteto instance.
+
+With the Gateway API driver, the pods of your Overlay Namespace don't need the divert proxy. Only the pods of the Shared Namespace that call other services do, as described in [Divert Proxy](application-environments/divert/shared-namespace.mdx#divert-proxy).
 
 ## Accessing Your Overlay Service Endpoints
 
 There are two ways to reach the endpoints of your overlay services:
 
-1. **The dedicated endpoints of your Overlay Namespace.** They add your divert header automatically, so they work without any setup. The Okteto UI of your Overlay Namespace shows them.
+1. **The dedicated endpoints of your Overlay Namespace.** They are the endpoints of the HTTPRoutes or VirtualServices you deploy, and the ones Okteto creates for the entries of `hosts`. They add your divert header automatically, so they work without any setup, and keep the other entries of the `baggage` header that a request already has. The Okteto UI of your Overlay Namespace shows them. Don't send the divert header of another Overlay Namespace to these endpoints: the request would carry both, and either Namespace could serve it.
 2. **The endpoints of the Shared Namespace**, such as `https://movies-staging.okteto.example.com`. Without a divert header, they reach the Shared Namespace. To reach your overlay services through them, add your divert header, `baggage: okteto-divert=<your-namespace>`, to your requests:
    - **In the browser**, with an extension such as [Requestly](https://requestly.com/) that sends the header on every request.
    - **With command-line tools and scripts**, by setting the header in each request. For example, with `curl`:

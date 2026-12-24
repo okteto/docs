@@ -1,6 +1,6 @@
 ---
 title: Data Cloning
-description: Give your Overlay Namespace its own copy of the databases it writes to, or use database multitenancy to isolate every write of your requests.
+description: Isolate the data of your Overlay Namespace with copy-on-write clones of the shared databases, or choose to share them or to deploy your own.
 sidebar_label: Data Cloning
 id: data-cloning
 ---
@@ -9,73 +9,19 @@ import Image from "@theme/Image";
 
 Data cloning is giving an Overlay Namespace its own copy of a database, so its writes don't reach the data of the Shared Namespace. Divert doesn't split databases: a service connects to whatever database its connection string resolves to, and every write to the shared database is visible to everyone using the Shared Namespace.
 
-There are three approaches, from simplest to most isolated:
+There are three approaches, in the order we recommend them:
 
-| Approach | What is isolated | Effort |
-|---|---|---|
-| [Shared database](#shared-database) | Nothing | None |
-| [Database clone per subsystem](#database-clone-per-subsystem) | The writes of the subsystems you deploy | Deploy the database with the subsystem |
-| [Database multitenancy](#database-multitenancy) | Every write of your requests, in any subsystem | Database selection in your code, and templates |
+| Approach | What is isolated | Initial data | What it needs |
+|---|---|---|---|
+| [Database multitenancy](#database-multitenancy), with copy-on-write clones | Every write of your requests, in any subsystem | A copy of the shared data | Database selection in your code, and a [database that supports copy-on-write](#databases-with-copy-on-write), or a full copy |
+| [Shared database](#shared-database) | Nothing | The shared data | Nothing |
+| [Own database per subsystem](#own-database-per-subsystem) | The writes of the subsystems you deploy | Empty, fixtures, or a Volume Snapshot | Deploy the database with the subsystem |
 
-## Shared Database
-
-If the services you change don't modify the data of the Shared Namespace, they can use its database. It's the simplest approach: don't deploy a database in your Overlay Namespace, and a connection string with a short service name, such as `mongodb://mongodb:27017/catalog`, resolves to the database of the Shared Namespace.
-
-<Image
-  src={require("@site/static/img/divert-data-shared.webp").default}
-  mobileSrc={require("@site/static/img/divert-data-shared-mobile.webp").default}
-  alt="Cindy's catalog API runs in her Overlay Namespace and only reads the MongoDB database of the Shared Namespace"
-  borderless
-/>
-
-## Database Clone per Subsystem
-
-Deploy each subsystem you change with its own database, in your Overlay Namespace. Because of DNS resolution, the same connection string, such as `postgresql://postgresql:5432/rentals`, now resolves to your copy, without changing the configuration of your services.
-
-<Image
-  src={require("@site/static/img/divert-data-clone.webp").default}
-  mobileSrc={require("@site/static/img/divert-data-clone-mobile.webp").default}
-  alt="Cindy's rent service uses its own PostgreSQL database, cloned from the PostgreSQL database of the Shared Namespace with a Volume Snapshot"
-  borderless
-/>
-
-For example, a chart that deploys the rent service and its PostgreSQL database:
-
-```yaml
-deploy:
-  commands:
-    - name: Deploy the rent service and its database
-      command: helm upgrade --install rentals rentals/chart --set image=${OKTETO_BUILD_RENT_IMAGE}
-  divert:
-    namespace: staging
-```
-
-There are two ways to fill your copy:
-
-- **Empty**: your services run their migrations and load fixtures at startup.
-- **Cloned**: restore the database volume from a [Volume Snapshot](application-environments/use-volume-snapshots.mdx) of the Shared Namespace's database:
-
-  ```yaml
-  apiVersion: v1
-  kind: PersistentVolumeClaim
-  metadata:
-    name: postgresql-data
-    annotations:
-      dev.okteto.com/from-snapshot-name: postgresql-snapshot
-      dev.okteto.com/from-snapshot-namespace: staging
-  spec:
-    accessModes:
-      - ReadWriteOnce
-    resources:
-      requests:
-        storage: 10Gi
-  ```
-
-This approach works best when each subsystem owns its tables or its database. Its limit is the shared services: while handling one of your requests, a shared service writes to the shared databases, and those writes can reference data that only exists in your copy. If that's a problem, use [database multitenancy](#database-multitenancy).
+You can choose a different approach for each database of your application.
 
 ## Database Multitenancy
 
-With database multitenancy, each Overlay Namespace is a tenant with its own databases, and every service, shared or not, selects its database by the divert header of each request. All the data written while handling your requests ends up in your databases, in every subsystem. Okteto doesn't provide this selection: you implement it in your application, and create the databases from your Okteto Manifests.
+With database multitenancy, each Overlay Namespace is a tenant with its own databases, and every service, shared or not, selects its database by the divert header of each request. All the data written while handling your requests ends up in your databases, in every subsystem. Your application decides which copy each request reads and writes. Okteto routes the requests and doesn't select the database, so you implement the selection in your code, and create the databases from your Okteto Manifests.
 
 <Image
   src={require("@site/static/img/divert-data-multitenancy.webp").default}
@@ -94,3 +40,162 @@ database = key ? "<database>__<key>" : "<database>"
 ```
 
 Requests without the divert header use the regular database.
+
+Two cases need a decision in your code:
+
+- **The key has no database**: use the regular database, so developers who don't need isolation don't have to create one.
+- **The database of the key was deleted**: reject the request. Otherwise, a message that is still in a queue is written to the regular database.
+
+A database per tenant isolates data, not schema changes: the shared services still run the shared code, which can fail with your new schema. To test an incompatible migration, also deploy the services that use that database in your Overlay Namespace.
+
+The [Messages sample application](https://github.com/okteto/messages) implements this selection for a PostgreSQL database.
+
+### Creating the Database of Each Tenant
+
+There are two ways to create the database of a tenant with a copy of the shared data:
+
+| Option | Time | Disk | Databases |
+|---|---|---|---|
+| **Copy-on-write clone** | Doesn't grow with the size of the database | Only the data that changes | The ones in [Databases with Copy-on-Write](#databases-with-copy-on-write) |
+| **Full copy** | Grows with the size of the database | The size of the database, for each tenant | Any |
+
+We recommend copy-on-write clones: each Overlay Namespace gets all the shared data, and a clone uses almost no disk until you write to it. The clone shares its storage with the original, and only the blocks that change in one of them are stored twice.
+
+If your database doesn't support copy-on-write, make a full copy. It works well for small databases, and your code selects the database in the same way, so you can move to copy-on-write later without changing it. For example, copy the shared database with `pg_dump` in PostgreSQL, `mysqldump` in MySQL, or `mongodump` and `mongorestore` in MongoDB.
+
+### Databases with Copy-on-Write
+
+| Database | How to create a clone | Limits |
+|---|---|---|
+| **PostgreSQL 18 or later, in your cluster** | `CREATE DATABASE` with `file_copy_method = clone`, as in [Copy-on-Write with PostgreSQL](#copy-on-write-with-postgresql) | Its volume needs a filesystem with reflinks, such as XFS |
+| **Amazon Aurora**, MySQL and PostgreSQL | An [Aurora clone](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Managing.Clone.html) | 15 copy-on-write clones for each source cluster. The next ones are full copies |
+| **Neon** | A [branch](https://neon.com/docs/introduction/branching) | |
+| **Databricks Lakebase** | A [branch](https://docs.databricks.com/aws/en/oltp/projects/branches) | |
+
+MySQL and MongoDB don't have copy-on-write clones of their own: if you run them in your cluster, use a full copy.
+
+In Aurora, Neon, and Lakebase, a clone has its own endpoint instead of being another database in the same server. The rule in your code is the same, but it selects the connection string of the tenant instead of the name of its database.
+
+### Copy-on-Write with PostgreSQL
+
+PostgreSQL 18 or later can clone a database with copy-on-write if its volume uses a filesystem with reflinks, such as XFS. With `ext4`, the default filesystem of many StorageClasses, the same commands work, but each clone is a full copy.
+
+1. Create a StorageClass that formats its volumes with XFS, and use it for the volume of your PostgreSQL server. For example, on Google Kubernetes Engine:
+
+   ```yaml
+   apiVersion: storage.k8s.io/v1
+   kind: StorageClass
+   metadata:
+     name: okteto-xfs
+   provisioner: pd.csi.storage.gke.io
+   parameters:
+     type: pd-ssd
+     csi.storage.k8s.io/fstype: xfs
+   volumeBindingMode: WaitForFirstConsumer
+   allowVolumeExpansion: true
+   ```
+
+2. Copy the regular database to a golden database that no service uses. PostgreSQL can't clone a database that has open connections, and `pg_dump` doesn't interrupt the regular one:
+
+   ```bash
+   createdb rentals_golden
+   pg_dump rentals | psql --single-transaction --set ON_ERROR_STOP=1 rentals_golden
+   ```
+
+3. Clone the golden database for each tenant:
+
+   ```sql
+   SET file_copy_method = clone;
+   CREATE DATABASE "rentals__cindy" TEMPLATE rentals_golden STRATEGY FILE_COPY;
+   ```
+
+Run the SQL in the `deploy` commands of an Okteto Manifest, and delete the clone in its `destroy` commands. The `image` field gives the commands the PostgreSQL client:
+
+```yaml
+deploy:
+  image: postgres:18-alpine
+  commands:
+    - name: Clone the rentals database
+      command: PGHOST=postgresql.staging sh database.sh create ${OKTETO_NAMESPACE}
+
+destroy:
+  image: postgres:18-alpine
+  commands:
+    - name: Delete the clone
+      command: PGHOST=postgresql.staging sh database.sh drop ${OKTETO_NAMESPACE}
+```
+
+In this example, `database.sh` is a script in your repository that runs the SQL.
+
+The Messages sample application keeps these commands in a separate Okteto Manifest, [`accounts/branch/okteto.yaml`](https://github.com/okteto/messages/blob/main/accounts/branch/okteto.yaml), so the clone is optional: developers who want their own copy of the data deploy that manifest in their Overlay Namespace, and the rest use the regular database.
+
+Take these limits into account:
+
+- **Stale data**: a clone doesn't get the later changes of the regular database. Create the golden database again to refresh the data of new clones. Existing clones don't change.
+- **Shared server**: all the clones share the CPU, memory, and connections of one PostgreSQL server. Limit the number of connections that your services open to each clone.
+- **Managed databases**: you don't choose the filesystem of services such as Amazon RDS or Cloud SQL, so don't rely on this method there. See [Databases with Copy-on-Write](#databases-with-copy-on-write).
+- **Name length**: PostgreSQL truncates names to 63 bytes. Use a hash of the divert key if the name is longer.
+
+## Shared Database
+
+Your Overlay Namespace can use the databases of the Shared Namespace. Don't deploy a database in your Overlay Namespace, and a connection string with a short service name, such as `mongodb://mongodb:27017/catalog`, resolves to the database of the Shared Namespace. Every service sees the same data, so there are no references to data that only exists in one of the copies.
+
+Nothing is isolated, so use it when both of these are true:
+
+- **Your changes don't affect the data of other developers**: your services only read, or only write test data of your own, such as an account that nobody else uses.
+- **Your schema changes are backward compatible**: the shared services keep using the same tables.
+
+<Image
+  src={require("@site/static/img/divert-data-shared.webp").default}
+  mobileSrc={require("@site/static/img/divert-data-shared-mobile.webp").default}
+  alt="Cindy's catalog API runs in her Overlay Namespace and only reads the MongoDB database of the Shared Namespace"
+  borderless
+/>
+
+## Own Database per Subsystem
+
+Deploy each subsystem you change with its own database, in your Overlay Namespace. Because of DNS resolution, the same connection string, such as `postgresql://postgresql:5432/rentals`, now resolves to your copy, without changing the configuration of your services.
+
+<Image
+  src={require("@site/static/img/divert-data-clone.webp").default}
+  mobileSrc={require("@site/static/img/divert-data-clone-mobile.webp").default}
+  alt="Cindy's rent service uses its own PostgreSQL database, cloned from the PostgreSQL database of the Shared Namespace with a Volume Snapshot"
+  borderless
+/>
+
+For example, a chart that deploys the rent service and its PostgreSQL database:
+
+```yaml
+deploy:
+  commands:
+    - name: Deploy the rent service and its database
+      command: helm upgrade --install rentals rentals/chart --set image=${OKTETO_BUILD_RENT_IMAGE}
+  divert:
+    services:
+      - name: rent
+        namespace: staging
+```
+
+There are three ways to initialize your copy:
+
+- **Empty**: your services create their tables at startup. The [Messages sample application](https://github.com/okteto/messages) does this.
+- **Fixtures**: your services, or a command of your Okteto Manifest, also load a set of test data.
+- **Volume Snapshot**: restore the database volume from a [Volume Snapshot](application-environments/use-volume-snapshots.mdx) of the Shared Namespace's database:
+
+  ```yaml
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata:
+    name: postgresql-data
+    annotations:
+      dev.okteto.com/from-snapshot-name: postgresql-snapshot
+      dev.okteto.com/from-snapshot-namespace: staging
+  spec:
+    accessModes:
+      - ReadWriteOnce
+    resources:
+      requests:
+        storage: 10Gi
+  ```
+
+This approach works best when each subsystem owns its tables or its database. Its limit is the shared services: while handling one of your requests, a shared service writes to the shared databases, and those writes can reference data that only exists in your copy. If that's a problem, use [database multitenancy](#database-multitenancy).
