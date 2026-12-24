@@ -28,7 +28,7 @@ Okteto doesn't wait for the Jobs to finish, and the Deployments and StatefulSets
 
 - Access to an Okteto instance, with your [Okteto context](/docs/reference/okteto-cli/#context) configured.
 - The [Okteto CLI](/docs/get-started/install-okteto-cli/) installed on your machine.
-- [AWS Cloud Credentials](/docs/admin/cloud-credentials/aws/) configured in your Okteto instance. The role of the Cloud Credentials needs access to CloudFormation, Lambda, EventBridge, IAM, and S3, which the sample uses to create the Lambda function of each environment.
+- [AWS Cloud Credentials](/docs/admin/cloud-credentials/aws-cloud-credentials/) configured in your Okteto instance. The role of the Cloud Credentials needs access to CloudFormation, Lambda, EventBridge, IAM, and S3, which the sample uses to create the Lambda function of each environment.
 
 ## The Sample Application
 
@@ -105,9 +105,9 @@ command: ["aws", "lambda", "delete-function-concurrency", "--function-name", "st
 
 ## Cloud Access from the Jobs
 
-Cloud Credentials give access to your cloud account to the `deploy`, `destroy`, and `test` commands, not to the pods of your environment. The Jobs get their own access with a projected service account token: the AWS CLI reads `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`, and exchanges the token for temporary credentials of an IAM role, through the same OIDC identity provider that you registered for Cloud Credentials. No access keys are stored anywhere.
+Cloud Credentials only give access to the `deploy`, `destroy`, and `test` commands, not to the pods of your environment, so the Jobs need access of their own. They access AWS through their Kubernetes service account, `lambda-switch`. The `deploy` commands create an IAM role that trusts that service account, and the Job exchanges a token of its service account for temporary credentials of the role: the AWS CLI reads `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE` and does the exchange. No access keys are stored anywhere.
 
-The sample creates that role for each environment, in the same SAM template as the function. Its trust policy only lets the `lambda-switch` service account of the environment's Namespace assume it:
+The sample creates the role for each environment, in the same SAM template as the function. Its trust policy only lets the `lambda-switch` service account of the environment's Namespace assume it:
 
 ```json
 {
@@ -125,7 +125,7 @@ The sample creates that role for each environment, in the same SAM template as t
 
 And its permissions only let it switch the function of that environment off and on, with `lambda:PutFunctionConcurrency` and `lambda:DeleteFunctionConcurrency`. The token's `audience` must match the audience of the OIDC identity provider, or AWS rejects it.
 
-Save the values from [Register the Identity Provider](/docs/admin/cloud-credentials/aws/#step-1-register-the-identity-provider) as [Okteto Variables](/docs/core/okteto-variables/):
+AWS trusts the service account tokens through the OIDC issuer of your cluster, registered as an identity provider in IAM. It's the same identity provider that AWS Cloud Credentials use, so it's already registered: see [Register the Identity Provider](/docs/admin/cloud-credentials/aws-cloud-credentials/#step-1-registering-the-identity-provider). Save its values as [Okteto Variables](/docs/application-environments/okteto-variables/):
 
 | Variable | Value |
 | --- | --- |
@@ -150,7 +150,7 @@ deploy:
             hooks.yaml | kubectl apply -f -
 ```
 
-`SWITCH_ROLE_ARN` is the ARN of the role. The command that creates the role writes it to [`$OKTETO_ENV`](/docs/core/okteto-variables/#okteto_env), so the commands that follow can read it.
+`SWITCH_ROLE_ARN` is the ARN of the role. The command that creates the role writes it to [`$OKTETO_ENV`](/docs/application-environments/okteto-variables/#okteto_env), so the commands that follow can read it.
 
 Clone the sample and deploy it:
 
@@ -170,11 +170,10 @@ Put the Namespace to sleep:
 okteto namespace sleep <namespace>
 ```
 
-Okteto creates a Job from `lambda-off` before it scales anything down. Check the Job and its logs:
+Okteto creates a Job from `lambda-off` before it scales anything down. Read the logs of the Job by its label:
 
 ```bash
-kubectl get jobs -n <namespace> -l dev.okteto.com/hook=sleep
-kubectl logs -n <namespace> job/<job name>
+kubectl logs -n <namespace> -l dev.okteto.com/hook=sleep --tail=-1
 ```
 
 The logs show `"ReservedConcurrentExecutions": 0`: the function is switched off. Check it with the AWS CLI:
@@ -191,21 +190,18 @@ okteto namespace wake <namespace>
 
 Once the Deployments and StatefulSets are scaled up, Okteto creates a Job from `lambda-on`, with the `dev.okteto.com/hook=wake` label. The response of `aws lambda get-function-concurrency` is empty again, and the dashboard gets a new sample within 5 minutes.
 
-## Other Cloud Resources
+## Other Uses for Hooks
 
-To switch off another resource, change the `image` and the `command` of the two CronJobs, and the permissions of the role. These are the commands for some common resources:
+The same CronJobs work for anything that has to stop or start with the environment. Change their image and their command, and the permissions of the role when the command calls your cloud, to:
 
-| Resource | Sleep hook | Wake hook |
-| --- | --- | --- |
-| AWS Lambda function | `aws lambda put-function-concurrency --function-name <name> --reserved-concurrent-executions 0` | `aws lambda delete-function-concurrency --function-name <name>` |
-| Amazon EC2 instance | `aws ec2 stop-instances --instance-ids <id>` | `aws ec2 start-instances --instance-ids <id>` |
-| Amazon ECS service | `aws ecs update-service --cluster <cluster> --service <name> --desired-count 0` | `aws ecs update-service --cluster <cluster> --service <name> --desired-count <count>` |
-| Google Compute Engine instance | `gcloud compute instances stop <name> --zone <zone>` | `gcloud compute instances start <name> --zone <zone>` |
-| Azure virtual machine | `az vm deallocate --name <name> --resource-group <group>` | `az vm start --name <name> --resource-group <group>` |
+- Stop and start a virtual machine or a container service.
+- Stop and start a managed database.
+- Pause the scheduled tasks or the serverless functions of the environment.
+- Send a notification to your team when the environment goes to sleep or wakes up.
 
-On Google Cloud and Azure, the Jobs get access the same way, with a projected service account token, through the identity federation of each cloud: see [Workload Identity Federation](https://cloud.google.com/iam/docs/workload-identity-federation-with-kubernetes) and [Microsoft Entra Workload ID](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation).
+A hook can run more than once in a row, for example when you run `okteto namespace wake` on a Namespace that's already awake, so use commands that succeed when the resource is already in the state you want.
 
-A hook can run more than once in a row. For example, `okteto namespace wake` runs the wake hooks even if the Namespace is already awake. Use commands that succeed when the resource is already in the state you want.
+On Google Cloud and Azure, the Jobs also get access through their Kubernetes service account, with [Workload Identity Federation](https://cloud.google.com/iam/docs/workload-identity-federation-with-kubernetes) and [Microsoft Entra Workload ID](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation).
 
 ## FAQ
 
@@ -215,11 +211,10 @@ No. Hooks run only when a Namespace goes to sleep or wakes up. Delete the cloud 
 
 ### What happens if the Job of a hook fails?
 
-The Namespace goes to sleep or wakes up anyway. The Job retries as many times as its `backoffLimit` allows, and its logs show the error. Find the Job by its label (`hook=wake` for the wake hooks) and read its logs:
+The Namespace goes to sleep or wakes up anyway. The Job retries as many times as its `backoffLimit` allows, and its logs show the error. Read them by the label of the hook (`dev.okteto.com/hook=sleep` for the sleep hooks):
 
 ```bash
-kubectl get jobs -n <namespace> -l dev.okteto.com/hook=sleep
-kubectl logs -n <namespace> job/<job name>
+kubectl logs -n <namespace> -l dev.okteto.com/hook=wake --tail=-1
 ```
 
 To run the wake hooks again once you fix the error, run `okteto namespace wake <namespace>`, even if the Namespace is already awake.
