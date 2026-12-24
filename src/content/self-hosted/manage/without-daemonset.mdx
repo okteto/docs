@@ -13,8 +13,7 @@ The [daemonset](self-hosted/helm-configuration.mdx#daemonset) runs a pod on ever
 
 - Adds the Okteto Registry hostname to `/etc/hosts`, so the nodes pull images from the Okteto Registry through its internal IP ([`overrideRegistryResolution`](self-hosted/helm-configuration.mdx#overrideregistryresolution)).
 - Raises the kernel limits for file watchers, which Development Containers need to detect file changes, and `vm.max_map_count`, which some databases need ([`overrideFileWatchers`](self-hosted/helm-configuration.mdx#overridefilewatchers)).
-- Installs the Certificate Authority (CA) of your certificate in the node trust store and restarts `containerd`, when you use a certificate issued by your own CA (`wildcardCertificate.privateCA.enabled: true`) or the self-signed certificate that Okteto generates (`wildcardCertificate.create: true`).
-- Writes the credentials of your private registries to the kubelet of each node, only if you set `daemonset.configurePrivateRegistriesInNodes.enabled: true` and `regcredsManager.pullSecrets.enabled: false`.
+- Installs the Certificate Authority (CA) of the Okteto certificate in the node trust store and restarts `containerd`, when the certificate is issued by a private CA.
 
 ## Reasons to Disable It
 
@@ -22,15 +21,9 @@ The [daemonset](self-hosted/helm-configuration.mdx#daemonset) runs a pod on ever
 - **It restarts `containerd` on running nodes.** When it installs your CA, it restarts the container runtime of a node that may already be running pods. During the restart, the node can't pull images or start containers. Pods that land on a new node before the CA is installed fail to pull images from the Okteto Registry.
 - **It doesn't fit immutable node operating systems**, such as Bottlerocket, which you configure through their own settings, not with pods that change the host.
 
-:::tip
-If the `containerd` restart is your only concern, set [`daemonset.injectCA.enabled: false`](self-hosted/helm-configuration.mdx#daemonset) instead and install your CA with the settings in [Node Configuration](#node-configuration). The daemonset keeps running its other tasks.
-:::
-
 ## Requirements
 
-- **Your certificate comes from a public CA or from your own CA.** The self-signed certificate that Okteto generates (`wildcardCertificate.create: true`, the default) isn't covered by this page: [configure your own certificate](self-hosted/install/certificates/index.mdx) first.
-- **The nodes reach the Okteto load balancer.** Without the `/etc/hosts` entry, the nodes resolve the Okteto Registry hostname through DNS like any other client and pull images through the Okteto load balancer. The nodes must resolve that hostname, and firewalls, security groups, and network policies must allow traffic from your nodes to the load balancer.
-- **Okteto writes registry credentials as pull secrets.** Keep `regcredsManager.pullSecrets.enabled: true`, the default, so pods pull from your private registries without credentials on the nodes.
+Without the `/etc/hosts` entry, the nodes resolve the Okteto Registry hostname through DNS like any other client and pull images through the Okteto load balancer. The nodes must resolve that hostname, and firewalls, security groups, and network policies must allow traffic from your nodes to the load balancer.
 
 ## Node Configuration
 
@@ -40,9 +33,9 @@ Configure these settings in your node groups or node pools before you disable th
 |---|---|---|
 | File watcher limits | Your developers use `okteto up` | `fs.inotify.max_user_watches` and `fs.aio-max-nr`. The daemonset sets `10048576` and `1000000`. Some providers accept lower maximum values |
 | `vm.max_map_count` | Your application environments run databases that need it, such as Elasticsearch | The daemonset sets `262144`. Set it in the same place as the file watcher limits |
-| Your CA | Your load balancer serves a certificate issued by your own CA | Your CA certificate in PEM format |
+| Your CA | Your load balancer serves a certificate issued by a private CA | Your CA certificate in PEM format |
 
-If your load balancer serves a certificate issued by a public CA, the nodes already trust it, and you only need the file watcher limits.
+What matters is the certificate that your load balancer serves. If it's issued by a public CA, the nodes already trust it, and you only need the file watcher limits.
 
 Each cloud provider applies these settings in a different place, and some of them only when they create a node. On an existing node group or node pool, the change usually means replacing its nodes or creating a new node group or node pool.
 
@@ -52,6 +45,8 @@ Each cloud provider applies these settings in a different place, and some of the
 | Amazon EKS with Karpenter | `EC2NodeClass` user data | `EC2NodeClass` user data |
 | Google GKE | containerd configuration, with the CA stored in Secret Manager | Node system configuration |
 | Azure AKS | Custom CA trust, for the whole cluster | Linux OS configuration of each node pool |
+
+The default `fs.inotify.max_user_watches` depends on the node image: the EKS images for Amazon Linux 2023 and Bottlerocket set `524288`, AKS sets `1048576`, and GKE keeps the kernel default, which depends on the memory of the node (around `64000` on recent Container-Optimized OS releases). Read the value of your nodes with `cat /proc/sys/fs/inotify/max_user_watches` inside any pod. The daemonset raises it so that `okteto up` can watch large repositories.
 
 ### Amazon EKS
 
@@ -218,10 +213,11 @@ Disabling the daemonset doesn't undo the changes it made on existing nodes, such
 
 ## Verifying the Configuration
 
-Nodes that ran the daemonset keep its changes, so test on a node created with the new configuration. Deploy one of your applications with `okteto deploy`, check that its pods run on one of those nodes (`kubectl get pods -o wide`), and check that they start without image pull errors:
+Nodes that ran the daemonset keep its changes, so test on a node created with the new configuration. Deploy one of your applications with `okteto deploy`, check that its pods run on one of those nodes, and check that they start without image pull errors. Use the Namespace where `okteto deploy` deployed the application:
 
 ```bash
-kubectl get events -A --field-selector reason=Failed
+kubectl get pods -n <namespace> -o wide
+kubectl get events -n <namespace> --field-selector reason=Failed
 ```
 
 If you see `x509: certificate signed by unknown authority`, the node doesn't trust your CA: check the CA configuration of its node group or node pool. If the pulls time out, the node can't reach the Okteto load balancer.
