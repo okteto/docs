@@ -311,7 +311,7 @@ The daemonset configures every node in your cluster to work with Okteto.
 - `extraEnv`: Environment variables for the daemonset containers.
 - `labels`: Labels to add to the daemonset pods.
 - `configurePrivateRegistriesInNodes.enabled`: Whether the daemonset configures the private registry credentials on the nodes for the kubelet. It defaults to `false`. It's disabled when `regcredsManager.pullSecrets.enabled=true`.
-- `injectCA.enabled`: Controls whether the daemonset installs the CA into each node's trust store, so the kubelet can pull images from the Okteto Registry when you use a private CA or a self-signed certificate. It defaults to `true`. Set it to `false` only if you add the CA to your nodes' trust store through your own mechanism; otherwise, image pulls from the Okteto Registry fail with a certificate verification error. Disabling it only affects the daemonset: the other daemonset tasks still run, and the Okteto components keep mounting the CA. This setting has no effect when neither `wildcardCertificate.privateCA.enabled` nor `wildcardCertificate.create` is set.
+- `injectCA.enabled`: Controls whether the daemonset installs the CA into each node's trust store, so the kubelet can pull images from the Okteto Registry when you use a private CA or a self-signed certificate. It defaults to `true`. Set it to `false` only if you add the CA to your nodes' trust store through your own mechanism (see [Running Okteto Without the Daemonset](self-hosted/manage/without-daemonset.mdx#node-configuration)); otherwise, image pulls from the Okteto Registry fail with a certificate verification error. Disabling it only affects the daemonset: the other daemonset tasks still run, and the Okteto components keep mounting the CA. This setting has no effect when neither `wildcardCertificate.privateCA.enabled` nor `wildcardCertificate.create` is set.
 - `priorityClassName`: The priority class for the daemonset pods. The PriorityClass must already exist in your cluster. This value takes precedence over `globals.priorityClassName`. If it isn't set, the pods inherit the priority class from `globals.priorityClassName`.
 
 The daemonset runs these tasks on each node:
@@ -321,6 +321,8 @@ The daemonset runs these tasks on each node:
 - Configures the kubelet with registry credentials for [private registries](self-hosted/helm-configuration.mdx#daemonset) (if `configurePrivateRegistriesInNodes.enabled=true` and `regcredsManager.pullSecrets.enabled=false`).
 - Installs your private CA, if you provide one (`wildcardCertificate.privateCA.enabled: true`), into each node's trust store. Setting `injectCA.enabled: false` disables this task.
 - Installs the Okteto-generated CA into each node's trust store when using self-signed certificates (`wildcardCertificate.create: true`). Setting `injectCA.enabled: false` disables this task.
+
+To disable the daemonset and configure your nodes with the settings of your cloud provider instead, see [Running Okteto Without the Daemonset](self-hosted/manage/without-daemonset.mdx).
 
 To restrict the nodes where the daemonset runs, use the `dev` [tolerations](self-hosted/helm-configuration.mdx#tolerations) and [nodeSelectors](self-hosted/helm-configuration.mdx#nodeselectors):
 

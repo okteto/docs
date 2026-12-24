@@ -1,0 +1,229 @@
+---
+title: Running Okteto Without the Daemonset
+description: Disable the Okteto daemonset and configure your nodes with the settings of Amazon EKS, Google GKE, or Azure AKS.
+sidebar_label: Running Without the Daemonset
+id: without-daemonset
+---
+
+Okteto installs a daemonset that prepares every node of your cluster to run application environments. You can disable it and configure your nodes with the settings of your cloud provider instead, so every node is ready when it boots and no privileged workload changes your nodes.
+
+## What the Daemonset Does
+
+The [daemonset](self-hosted/helm-configuration.mdx#daemonset) runs a pod on every node that:
+
+- Adds the Okteto Registry hostname to `/etc/hosts`, so the nodes pull images from the Okteto Registry through its internal IP ([`overrideRegistryResolution`](self-hosted/helm-configuration.mdx#overrideregistryresolution)).
+- Raises the kernel limits for file watchers, which Development Containers need to detect file changes, and `vm.max_map_count`, which some databases need ([`overrideFileWatchers`](self-hosted/helm-configuration.mdx#overridefilewatchers)).
+- Installs the Certificate Authority (CA) of the Okteto certificate in the node trust store and restarts `containerd`, when the certificate is issued by a private CA.
+
+## Reasons to Disable It
+
+- **It's a privileged workload.** The pod runs privileged, with `hostPID` and host paths mounted, so it can write to the node. Pod Security Standards, admission policies, and security reviews often reject workloads like this.
+- **It restarts `containerd` on running nodes.** When it installs your CA, it restarts the container runtime of a node that may already be running pods. During the restart, the node can't pull images or start containers. Pods that land on a new node before the CA is installed fail to pull images from the Okteto Registry.
+- **It doesn't fit immutable node operating systems**, such as Bottlerocket, which you configure through their own settings, not with pods that change the host.
+
+## Requirements
+
+Without the `/etc/hosts` entry, the nodes resolve the Okteto Registry hostname through DNS like any other client and pull images through the Okteto load balancer. The nodes must resolve that hostname, and firewalls, security groups, and network policies must allow traffic from your nodes to the load balancer.
+
+## Node Configuration
+
+Configure these settings in your node groups or node pools before you disable the daemonset:
+
+| Setting | When you need it | Values |
+|---|---|---|
+| File watcher limits | Your developers use `okteto up` | `fs.inotify.max_user_watches` and `fs.aio-max-nr`. The daemonset sets `10048576` and `1000000`. Some providers accept lower maximum values |
+| `vm.max_map_count` | Your application environments run databases that need it, such as Elasticsearch | The daemonset sets `262144`. Set it in the same place as the file watcher limits |
+| Your CA | Your load balancer serves a certificate issued by a private CA | Your CA certificate in PEM format |
+
+What matters is the certificate that your load balancer serves. If it's issued by a public CA, the nodes already trust it, and you only need the file watcher limits.
+
+Each cloud provider applies these settings in a different place, and some of them only when they create a node. On an existing node group or node pool, the change usually means replacing its nodes or creating a new node group or node pool.
+
+| Provider | Your CA | File watcher limits |
+|---|---|---|
+| Amazon EKS | Launch template user data | Launch template user data |
+| Amazon EKS with Karpenter | `EC2NodeClass` user data | `EC2NodeClass` user data |
+| Google GKE | containerd configuration, with the CA stored in Secret Manager | Node system configuration |
+| Azure AKS | Custom CA trust, for the whole cluster | Linux OS configuration of each node pool |
+
+The default `fs.inotify.max_user_watches` depends on the node image: the EKS images for Amazon Linux 2023 and Bottlerocket set `524288`, AKS sets `1048576`, and GKE keeps the kernel default, which depends on the memory of the node (around `64000` on recent Container-Optimized OS releases). Read the value of your nodes with `cat /proc/sys/fs/inotify/max_user_watches` inside any pod. The daemonset raises it so that `okteto up` can watch large repositories.
+
+### Amazon EKS
+
+Managed node groups take this configuration from the user data of a [launch template](https://docs.aws.amazon.com/eks/latest/userguide/launch-templates.html). An existing node group can't switch from the default launch template to a custom one, so create a new node group with the launch template and move your workloads to it.
+
+On Amazon Linux 2023, the user data is a script. EKS runs it before `containerd` starts, so nothing needs to restart:
+
+```bash
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="BOUNDARY"
+
+--BOUNDARY
+Content-Type: text/x-shellscript; charset="us-ascii"
+
+#!/bin/bash
+set -euo pipefail
+
+# Your CA (skip it if you use a public CA)
+cat > /etc/pki/ca-trust/source/anchors/custom-ca.crt <<'EOF'
+-----BEGIN CERTIFICATE-----
+...
+-----END CERTIFICATE-----
+EOF
+update-ca-trust extract
+
+# File watcher limits for okteto up
+cat > /etc/sysctl.d/99-zz-okteto.conf <<'EOF'
+fs.inotify.max_user_watches = 10048576
+fs.aio-max-nr = 1000000
+EOF
+sysctl -p /etc/sysctl.d/99-zz-okteto.conf
+
+--BOUNDARY--
+```
+
+On Bottlerocket, the user data is a set of [Bottlerocket settings](https://bottlerocket.dev/en/os/latest/#/api/settings/pki/). Okteto can run on clusters where every node uses Bottlerocket, including the nodes that run the Okteto components:
+
+```toml
+# Your CA (skip it if you use a public CA)
+[settings.pki.custom-ca]
+data = "<base64 of your CA certificate>"
+trusted = true
+
+# File watcher limits for okteto up
+[settings.kernel.sysctl]
+"fs.inotify.max_user_watches" = "10048576"
+"fs.aio-max-nr" = "1000000"
+```
+
+Save the user data in a file, `userdata.mime` for Amazon Linux 2023 or `userdata.toml` for Bottlerocket, and create the launch template with it:
+
+```bash
+USERDATA=userdata.mime   # or userdata.toml for Bottlerocket
+aws ec2 create-launch-template \
+  --launch-template-name okteto-nodes \
+  --launch-template-data "{\"InstanceType\":\"m6i.xlarge\",\"UserData\":\"$(base64 -i "$USERDATA" | tr -d '\n')\"}"
+```
+
+For Bottlerocket, use the launch template in a node group with a Bottlerocket AMI type, such as `BOTTLEROCKET_x86_64`.
+
+#### Karpenter
+
+Karpenter launches nodes without node groups or launch templates. Put the same user data, the Amazon Linux 2023 script or the Bottlerocket settings, in the [`spec.userData`](https://karpenter.sh/docs/concepts/nodeclasses/#specuserdata) field of your `EC2NodeClass`. Karpenter merges it with its own configuration:
+
+```yaml
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: okteto
+spec:
+  amiSelectorTerms:
+    - alias: bottlerocket@latest
+  userData: |
+    [settings.pki.custom-ca]
+    data = "<base64 of your CA certificate>"
+    trusted = true
+
+    [settings.kernel.sysctl]
+    "fs.inotify.max_user_watches" = "10048576"
+    "fs.aio-max-nr" = "1000000"
+  # role, subnetSelectorTerms, and securityGroupSelectorTerms as in your current EC2NodeClass
+```
+
+### Google GKE
+
+GKE nodes don't run custom boot scripts. GKE applies both settings when it creates each node, and recreates the nodes of a node pool when you change them.
+
+GKE reads your CA from Secret Manager and trusts it for the hostnames you list in the [containerd configuration](https://cloud.google.com/kubernetes-engine/docs/how-to/access-private-registries-private-certificates) of the node pool. Store the CA in a secret, give the service account of your nodes the `roles/secretmanager.secretAccessor` and `roles/secretmanager.viewer` roles on it, and list the exact hostname of the Okteto Registry (wildcards aren't allowed):
+
+```yaml
+# containerd-config.yaml
+privateRegistryAccessConfig:
+  enabled: true
+  certificateAuthorityDomainConfig:
+  - gcpSecretManagerCertificateConfig:
+      secretURI: "projects/<project number>/secrets/okteto-ca/versions/latest"
+    fqdns:
+      - "registry.<your Okteto domain>"
+```
+
+The file watcher limits go in the [node system configuration](https://cloud.google.com/kubernetes-engine/docs/how-to/node-system-config). GKE accepts values up to `1048576` for `fs.inotify.max_user_watches`:
+
+```yaml
+# system-config.yaml
+linuxConfig:
+  sysctl:
+    fs.inotify.max_user_watches: '1048576'
+    fs.aio-max-nr: '1000000'
+```
+
+Create the node pool with both files. The nodes need the `cloud-platform` scope to read the secret:
+
+```bash
+gcloud container node-pools create okteto \
+  --cluster <cluster> --location <location> \
+  --scopes cloud-platform \
+  --containerd-config-from-file containerd-config.yaml \
+  --system-config-from-file system-config.yaml
+```
+
+If you pass the containerd configuration to `gcloud container clusters create`, it becomes the default for every node pool you create later, so those node pools need the `cloud-platform` scope too.
+
+### Azure AKS
+
+AKS installs your CA on every Linux node of the cluster with [custom CA trust](https://learn.microsoft.com/en-us/azure/aks/custom-certificate-authority), including the node pools you create later. It requires Azure CLI 2.72.0 or later. To install the CA, AKS replaces the existing nodes:
+
+```bash
+az aks update --resource-group <resource group> --name <cluster> \
+  --custom-ca-trust-certificates ca.pem
+```
+
+:::warning
+The file replaces the list of CAs of the cluster. If your cluster already trusts other CAs, include them in the same file, separated by a blank line.
+:::
+
+The file watcher limits go in the [Linux OS configuration](https://learn.microsoft.com/en-us/azure/aks/custom-node-configuration) of a node pool. AKS applies it when it creates the node pool, and accepts values up to `2097152` for `fs.inotify.max_user_watches`:
+
+```json
+{
+  "sysctls": {
+    "fsInotifyMaxUserWatches": 2097152,
+    "fsAioMaxNr": 1000000
+  }
+}
+```
+
+Save it as `linux-os-config.json` and create a node pool with it:
+
+```bash
+az aks nodepool add --resource-group <resource group> --cluster-name <cluster> \
+  --name okteto --linux-os-config linux-os-config.json
+```
+
+## Disabling the Daemonset
+
+Once your nodes have this configuration, set this in your Helm values and [upgrade Okteto](self-hosted/manage/upgrade.mdx):
+
+```yaml
+daemonset:
+  enabled: false
+```
+
+Disabling the daemonset doesn't undo the changes it made on existing nodes, such as the `/etc/hosts` entry and the CA. Move your workloads to nodes created with the new configuration and remove the old node groups or node pools.
+
+## Verifying the Configuration
+
+Nodes that ran the daemonset keep its changes, so test on a node created with the new configuration. Deploy one of your applications with `okteto deploy`, check that its pods run on one of those nodes, and check that they start without image pull errors. Use the Namespace where `okteto deploy` deployed the application:
+
+```bash
+kubectl get pods -n <namespace> -o wide
+kubectl get events -n <namespace> --field-selector reason=Failed
+```
+
+If you see `x509: certificate signed by unknown authority`, the node doesn't trust your CA: check the CA configuration of its node group or node pool. If the pulls time out, the node can't reach the Okteto load balancer.
+
+To check the file watcher limits, run `okteto up` and read the value inside the Development Container:
+
+```bash
+cat /proc/sys/fs/inotify/max_user_watches
+```
