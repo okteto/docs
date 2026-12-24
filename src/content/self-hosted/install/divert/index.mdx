@@ -14,7 +14,7 @@ Gateway controllers, network plugins, and network policies are configured differ
 
 Okteto supports two drivers to route the requests with a divert header to the overlay services:
 
-- **Gateway API**: the default. Okteto injects its own divert proxy as a sidecar in the pods that call other services, and creates the routing rules as Gateway API `HTTPRoute` resources. It doesn't need a service mesh, and works with the ones that implement Gateway API.
+- **Gateway API**: the default. Okteto injects its own divert proxy as a sidecar in the pods that call other services, and creates the routing rules as Gateway API `HTTPRoute` resources. It doesn't need a service mesh, and works with the ones that implement Gateway API. Developers don't set any driver in their Okteto Manifest.
 - **VirtualServices**: for clusters that use Istio and applications that define their routing with VirtualServices. Okteto adds the routing rules to those VirtualServices.
 
 ### Gateway API
@@ -23,7 +23,7 @@ With the Gateway API driver, the divert proxy routes the calls between services,
 
 The driver has these requirements:
 
-- **Gateway API for your application endpoints.** Your Okteto instance serves application endpoints with Gateway API, as described in [Migrate to Gateway API](self-hosted/manage/migrate-to-gateway-api.mdx), and the Shared Namespace exposes its endpoints with [HTTPRoutes](application-environments/endpoints/httproutes.mdx). A request that enters through an Ingress isn't routed by the divert header: it reaches the shared service that the Ingress points to. The CRDs of Gateway API 1.5 or later must be installed in the cluster: without them the divert controller doesn't start, and its logs say what is missing.
+- **Gateway API for your application endpoints.** Your Okteto instance serves application endpoints with Gateway API, as described in [Migrate to Gateway API](self-hosted/manage/migrate-to-gateway-api.mdx), and the Shared Namespace exposes its endpoints with [HTTPRoutes](application-environments/endpoints/httproutes.mdx). A request that enters through an Ingress isn't routed by the divert header: it reaches the shared service that the Ingress points to. The CRDs of Gateway API 1.5 or later must be installed in the cluster: without them the Okteto API and the divert controller don't start, and their logs say what is missing.
 - **A Gateway controller that supports regular expressions in header matches.** Divert finds the divert header among the other entries of the `baggage` header with a regular expression. Envoy Gateway, Istio, and Cilium support them. The classic Application Load Balancers of GKE (`gke-l7-gxlb`) only support exact matches.
 - **A Shared Namespace managed by Okteto.** To use a namespace that Okteto doesn't manage as a Shared Namespace, contact Okteto support: they guide you through the setup.
 - **The `NET_ADMIN` capability for one init container.** The divert proxy adds an init container to each pod, which redirects the pod's connections to Service IPs to the divert proxy. It's the only container that needs `NET_ADMIN`. If a policy of your cluster forbids that capability, allow it in the Shared Namespaces, or use a [service mesh](#service-meshes-and-network-plugins) instead of the divert proxy.
@@ -71,6 +71,14 @@ The `ServiceTraffic` condition in the status of a Divert tells what routes the c
 ```bash
 kubectl describe diverts -n cindy
 ```
+
+| Reason | What routes the calls |
+|---|---|
+| `OktetoProxy` | The divert proxy, in the pods that have it |
+| `ServiceMesh` | The service mesh |
+| `OktetoProxyAndServiceMesh` | Both can route them, and only one is needed |
+| `NoProxy` | Nothing: the calls between services reach the shared service, and only the requests that enter through the Gateway are diverted. The message explains what is missing |
+| `CheckFailed` | Unknown: Okteto couldn't check it |
 
 #### Hosts of the Shared Namespace
 
@@ -127,8 +135,6 @@ Delete the Diverts of your cluster before you disable Divert, disable Gateway AP
 kubectl delete diverts --all --all-namespaces
 ```
 
-Gateway API is the default driver, so developers don't set any driver in their Okteto Manifest.
-
 ### VirtualServices
 
 The VirtualServices driver works with clusters that use Istio, when your applications define their routing with VirtualServices. Okteto adds rules to the Shared Namespace's VirtualServices that send the requests with the divert header of the Overlay Namespace to the overlay services. Enable it in your Okteto Helm values:
@@ -160,6 +166,8 @@ networkPolicies:
 ```
 
 Because the rule is applied to both the Shared Namespace and the Overlay Namespaces, it allows traffic in both directions.
+
+The divert proxies also connect to the divert controller, on port 8082 of its pods in the Okteto namespace. The network policy of Okteto allows it. If you have your own network policies that restrict the egress of your Namespaces, or the ingress of the Okteto namespace, allow that connection: without it, the pods start after a short wait, but their calls aren't diverted.
 
 ## Shared Namespaces Outside Okteto
 

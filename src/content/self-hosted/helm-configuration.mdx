@@ -366,6 +366,56 @@ The defaultBackend provides these features:
 - **Autowake Namespaces**: When a user accesses an endpoint of a sleeping Namespace, the defaultBackend issues a wake command.
 - **Custom error pages**: When an endpoint returns an error, the defaultBackend serves a custom error page with hints to resolve the issue, instead of a generic error message. Common cases are sleeping Namespaces and unavailable services. The error pages work automatically, with no configuration.
 
+### divert
+
+Configures [Divert](application-environments/divert/index.mdx) with the Gateway API driver. It only applies if your application endpoints use Gateway API (`endpoints.dev.gatewayAPI.enabled`). See [Divert](self-hosted/install/divert/index.mdx) for the cluster requirements.
+
+- `enabled`: Installs the divert controller, and injects the divert proxy in the pods with the `divert.okteto.com: "true"` annotation. Defaults to `true`. [Delete the Diverts of your cluster](self-hosted/install/divert/index.mdx#disabling-divert) before you set it to `false`.
+- `sharedHosts.enabled`: Diverts the requests that enter through the [hosts of the Shared Namespace](self-hosted/install/divert/index.mdx#hosts-of-the-shared-namespace). Defaults to `true`.
+- `proxy.port`: The port of the divert proxy in the pods, between 1024 and 65535. Defaults to `15901`. Change it if your application uses that port.
+- `proxy.resources`: The [resources of the divert proxy](self-hosted/install/divert/index.mdx#divert-proxy-resources).
+
+```yaml
+divert:
+  enabled: true
+  sharedHosts:
+    enabled: true
+  proxy:
+    port: 15901
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 500m
+        memory: 128Mi
+```
+
+The changes to `proxy` apply to the pods created after them.
+
+### divertController
+
+The divert controller applies the Diverts that developers deploy, and serves the routing rules to the divert proxies. It's only installed when [`divert`](#divert) applies.
+
+- `replicas`: The number of divert controller pods. Defaults to `1`.
+- `annotations`: Annotations to add to the divert controller deployment.
+- `labels`: Labels to add to the divert controller deployment.
+- `podAnnotations`: Annotations to add to the divert controller pods.
+- `podLabels`: Labels to add to the divert controller pods.
+- `resources`: The resources for the divert controller pods.
+- `priorityClassName`: The priority class for the divert controller pods.
+
+```yaml
+divertController:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 25m
+      memory: 50Mi
+    limits:
+      memory: 200Mi
+```
+
 ### frontend
 
 The frontend service serves the Okteto web application.
