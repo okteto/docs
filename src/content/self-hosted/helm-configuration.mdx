@@ -676,11 +676,10 @@ Configures the [Resource Manager](admin/resource-manager.mdx).
 - `enabled`: Whether to install the Resource Manager. When it's installed, Okteto creates a CronJob that computes CPU and memory recommendations for your pods. It defaults to `true`.
 - `labels`: Labels to add to the Resource Manager pods.
 - `priorityClassName`: The priority class for the Resource Manager pods. The PriorityClass must already exist in your cluster. This value takes precedence over `globals.priorityClassName`. If it isn't set, the pods inherit the priority class from `globals.priorityClassName`.
-- `recommendations.correction`: A floating-point multiplier that adjusts for over- or under-provisioning of resources. It must be greater than 0. The default is `1.1`, which over-provisions by 10%. For example, `0.9` under-provisions by 10% compared to the usage.
-- `recommendations.decreaseWeight`: A floating-point number between 0 and 1 that sets how slowly a CPU or memory recommendation drops when the usage is below it. On each run, the new recommendation keeps this share of the existing one, and takes the rest from the current usage. The default is `0.9976`, which halves the difference between the recommendation and the usage every 24 hours with the default `schedule`. A lower value makes recommendations drop faster, so a usage peak is forgotten sooner. Its effect depends on `schedule`, because it applies once per run.
+- `recommendations.correction`: A floating-point multiplier that adjusts for over- or under-provisioning of resources. It must be greater than 0. The default is `1.1`, which over-provisions by 10%. Memory recommendations get an extra 15% on top of it. For example, `0.9` under-provisions by 10% compared to the usage.
 - `recommendations.min.cpu`: The minimum CPU request that the Resource Manager sets when it applies recommendations. It uses this value when a recommendation isn't calculated yet or is lower. It defaults to `5m`.
 - `recommendations.min.memory`: The minimum memory request that the Resource Manager sets when it applies recommendations. It uses this value when a recommendation isn't calculated yet or is lower. It defaults to `10Mi`.
-- `recommendations.weight`: A floating-point number between 0 and 1 that sets how slowly a CPU recommendation rises when the usage is above it. On each run, the new recommendation keeps this share of the existing one, and takes the rest from the current usage. A higher value (closer to 1) makes the Resource Manager less responsive to CPU spikes. The default is `0.9`. Memory recommendations don't use it: they rise to the highest usage right away. See [CPU and Memory Recommendations](admin/resource-manager.mdx#cpu-and-memory-recommendations).
+- `recommendations.weight`: A floating-point number between 0 and 1 that sets how slowly a recommendation follows the usage. On each run, the new recommendation keeps this share of the existing one, and takes the rest from the current usage. A higher value (closer to 1) makes the Resource Manager less responsive to usage spikes. The default is `0.9`.
 - `resources`: The resources for the Resource Manager pods.
 - `schedule`: How often Okteto calculates resource recommendations, in cron syntax. Defaults to every 5 minutes (`*/5 * * * *`).
 
@@ -691,7 +690,6 @@ resourceManager:
   deletePeriodDays: 15
   recommendations:
     weight: 0.9
-    decreaseWeight: 0.9976
     correction: 1.1
     min:
       cpu: 5m
