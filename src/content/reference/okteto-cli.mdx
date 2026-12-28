@@ -5,7 +5,9 @@ sidebar_label: Okteto CLI
 id: okteto-cli
 ---
 
+import CodeBlock from "@theme/CodeBlock";
 import TiersList from "@theme/TiersList";
+import variables from "../variables.json";
 
 The Okteto CLI builds, deploys, tests, and develops your applications in Okteto from your terminal. To install it, see [Install the Okteto CLI](get-started/install-okteto-cli.mdx). The Okteto CLI is [open source](https://github.com/okteto/okteto): some commands work on any Kubernetes cluster, and others need the Okteto Platform.
 - Commands labeled `Platform` are available exclusively on the Okteto platform and require the [Okteto Helm Chart to be installed](get-started/install/index.mdx) in your Kubernetes cluster
@@ -57,6 +59,7 @@ When you use the Okteto CLI, the following information is collected:
 - An anonymous machine ID (we use https://github.com/denisbrodbeck/machineid for this)
 - A user ID if you are currently logged in to Okteto
 - An action ID (to correlate multiple actions performed during a command's execution)
+- The message you write, only when you run [`okteto feedback`](reference/okteto-cli.mdx#feedback)
 
 If you have any questions or concerns about the information collected, [reach out to support](https://okteto.com/support) or ask in the [Okteto Community](https://community.okteto.com).
 
@@ -186,16 +189,20 @@ okteto context show
 | <em className="no-wrap">_--include-token_</em> |  bool  | Include the token in the output       | `false` |
 | <em className="no-wrap">_-o, --output_</em>    | string | Output format. One of: `json`, `yaml` | `json` |
 
-```console
-{
-  "name": "https://okteto.example.com",
-  "token": "REDACTED", # only printed using flag: --include-token
-  "namespace": "cindy",
-  "builder": "tcp://buildkit.okteto.example.com:1234",
-  "registry": "registry.okteto.example.com",
-  "isOkteto": true
-}
-```
+<CodeBlock language="console">
+  {`{
+    "name": "https://okteto.example.com",
+    "token": "REDACTED", # only printed using flag: --include-token
+    "namespace": "cindy",
+    "builder": "tcp://buildkit.okteto.example.com:1234",
+    "registry": "registry.okteto.example.com",
+    "isOkteto": true,
+    "cliVersion": "${variables.cliVersion}",
+    "recommendedCliVersion": "${variables.cliVersion}"
+  }`}
+</CodeBlock>
+
+`cliVersion` is the version of your Okteto CLI, and `recommendedCliVersion` is the version that your Okteto instance ships. If yours is older, [upgrade the Okteto CLI](get-started/install-okteto-cli.mdx).
 
 #### use
 
@@ -359,6 +366,26 @@ Make sure to run the `exec` command from the same directory where you ran `oktet
 | :--------------------------------------------- | :----: | :----------------------------------- | :---------- |
 | <em className="no-wrap">_-f, --file_</em>      | string | The path to the Okteto Manifest                                            | `okteto.yml`|
 | <em className="no-wrap">_-n, --namespace_</em> | string | Overwrite the current Okteto Namespace                                    | |
+
+### feedback<TiersList tiers="Platform" />
+
+Send feedback about Okteto, such as a command that doesn't work as you expect or an idea to improve it.
+
+```bash
+okteto feedback "<message>"
+```
+
+For example:
+
+```bash
+okteto feedback "okteto test doesn't say which test failed"
+```
+
+Write the message in quotes, with a maximum of 4000 bytes. Don't include tokens, secrets, or customer data.
+
+The message is sent with the [analytics](reference/okteto-cli.mdx#analytics) of the Okteto CLI. If you or your Admin disabled them, the command fails and nothing is sent.
+
+`okteto feedback` isn't a support channel. To get help, [reach out to support](https://okteto.com/support).
 
 ### help<TiersList tiers="Platform Open-Source" />
 
