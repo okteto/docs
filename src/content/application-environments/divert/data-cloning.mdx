@@ -1,6 +1,6 @@
 ---
 title: Data Cloning
-description: Isolate the data of your Overlay Namespace with copy-on-write clones of the shared databases, or choose to share them or to deploy your own.
+description: Isolate the data of your Overlay Namespace with copy-on-write clones of the shared databases, or choose to deploy your own or to share them.
 sidebar_label: Data Cloning
 id: data-cloning
 ---
@@ -14,8 +14,8 @@ There are three approaches, in the order we recommend them:
 | Approach | What is isolated | Initial data | What it needs |
 |---|---|---|---|
 | [Database multitenancy](#database-multitenancy), with copy-on-write clones | Every write of your requests, in any subsystem | A copy of the shared data | Database selection in your code, and a [database that supports copy-on-write](#databases-with-copy-on-write), or a full copy |
-| [Shared database](#shared-database) | Nothing | The shared data | Nothing |
 | [Own database per subsystem](#own-database-per-subsystem) | The writes of the subsystems you deploy | Empty, fixtures, or a Volume Snapshot | Deploy the database with the subsystem |
+| [Shared database](#shared-database) | Nothing | The shared data | Nothing |
 
 You can choose a different approach for each database of your application.
 
@@ -136,22 +136,6 @@ Take these limits into account:
 - **Managed databases**: you don't choose the filesystem of services such as Amazon RDS or Cloud SQL, so don't rely on this method there. See [Databases with Copy-on-Write](#databases-with-copy-on-write).
 - **Name length**: PostgreSQL truncates names to 63 bytes. Use a hash of the divert key if the name is longer.
 
-## Shared Database
-
-Your Overlay Namespace can use the databases of the Shared Namespace. Don't deploy a database in your Overlay Namespace, and a connection string with a short service name, such as `mongodb://mongodb:27017/catalog`, resolves to the database of the Shared Namespace. Every service sees the same data, so there are no references to data that only exists in one of the copies.
-
-Nothing is isolated, so use it when both of these are true:
-
-- **Your changes don't affect the data of other developers**: your services only read, or only write test data of your own, such as an account that nobody else uses.
-- **Your schema changes are backward compatible**: the shared services keep using the same tables.
-
-<Image
-  src={require("@site/static/img/divert-data-shared.webp").default}
-  mobileSrc={require("@site/static/img/divert-data-shared-mobile.webp").default}
-  alt="Cindy's catalog API runs in her Overlay Namespace and only reads the MongoDB database of the Shared Namespace"
-  borderless
-/>
-
 ## Own Database per Subsystem
 
 Deploy each subsystem you change with its own database, in your Overlay Namespace. Because of DNS resolution, the same connection string, such as `postgresql://postgresql:5432/rentals`, now resolves to your copy, without changing the configuration of your services.
@@ -199,3 +183,19 @@ There are three ways to initialize your copy:
   ```
 
 This approach works best when each subsystem owns its tables or its database. Its limit is the shared services: while handling one of your requests, a shared service writes to the shared databases, and those writes can reference data that only exists in your copy. If that's a problem, use [database multitenancy](#database-multitenancy).
+
+## Shared Database
+
+Your Overlay Namespace can use the databases of the Shared Namespace. Don't deploy a database in your Overlay Namespace, and a connection string with a short service name, such as `mongodb://mongodb:27017/catalog`, resolves to the database of the Shared Namespace. Every service sees the same data, so there are no references to data that only exists in one of the copies.
+
+Nothing is isolated, so use it when both of these are true:
+
+- **Your changes don't affect the data of other developers**: your services only read, or only write test data of your own, such as an account that nobody else uses.
+- **Your schema changes are backward compatible**: the shared services keep using the same tables.
+
+<Image
+  src={require("@site/static/img/divert-data-shared.webp").default}
+  mobileSrc={require("@site/static/img/divert-data-shared-mobile.webp").default}
+  alt="Cindy's catalog API runs in her Overlay Namespace and only reads the MongoDB database of the Shared Namespace"
+  borderless
+/>
