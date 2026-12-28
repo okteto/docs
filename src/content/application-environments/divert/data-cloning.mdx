@@ -17,16 +17,18 @@ There are three approaches, in the order we recommend them:
 | [Own database per subsystem](#own-database-per-subsystem) | The writes of the subsystems you deploy | Empty, fixtures, or a Volume Snapshot | Deploy the database with the subsystem |
 | [Shared database](#shared-database) | Nothing | The shared data | Nothing |
 
-You can choose a different approach for each database of your application.
+You can choose a different approach for each database of your application. The examples use [Messages](https://github.com/okteto/messages), the sample application of the [Divert quickstart](application-environments/divert/quickstart.mdx): its delivery subsystem stores the messages in one PostgreSQL database, and its accounts subsystem stores the accounts and their charges in another.
 
 ## Database Multitenancy
 
 With database multitenancy, each Overlay Namespace is a tenant with its own databases, and every service, shared or not, selects its database by the divert header of each request. All the data written while handling your requests ends up in your databases, in every subsystem. Your application decides which copy each request reads and writes. Okteto routes the requests and doesn't select the database, so you implement the selection in your code, and create the databases from your Okteto Manifests.
 
+In Messages, the shared `accounts-grpc` stores the charges for Cindy's messages in her clone of the accounts database, `accounts__cindy`, so she doesn't need to deploy the accounts subsystem:
+
 <Image
-  src={require("@site/static/img/divert-data-multitenancy.webp").default}
-  mobileSrc={require("@site/static/img/divert-data-multitenancy-mobile.webp").default}
-  alt="The PostgreSQL and MongoDB containers of the Shared Namespace hold a full database for each divert header. The shared rent API writes to rentals__cindy for requests with Cindy's divert header, and Cindy's catalog API writes to catalog__cindy"
+  src={require("@site/static/img/divert-data-multitenancy+1.52.webp").default}
+  mobileSrc={require("@site/static/img/divert-data-multitenancy-mobile+1.52.webp").default}
+  alt="The PostgreSQL server of the accounts subsystem, in the Shared Namespace, holds the accounts database and its clone for Cindy, accounts__cindy. Cindy's delivery-api calls the shared accounts-grpc with her divert header, and accounts-grpc uses accounts__cindy for that request"
   borderless
 />
 
@@ -48,7 +50,7 @@ Two cases need a decision in your code:
 
 A database per tenant isolates data, not schema changes: the shared services still run the shared code, which can fail with your new schema. To test an incompatible migration, also deploy the services that use that database in your Overlay Namespace.
 
-The [Messages sample application](https://github.com/okteto/messages) implements this selection for a PostgreSQL database.
+In Messages, the accounts subsystem implements this selection in [`branches.go`](https://github.com/okteto/messages/blob/main/accounts/internal/store/branches.go).
 
 ### Creating the Database of Each Tenant
 
@@ -98,36 +100,36 @@ PostgreSQL 18 or later can clone a database with copy-on-write if its volume use
 2. Copy the regular database to a golden database that no service uses. PostgreSQL can't clone a database that has open connections, and `pg_dump` doesn't interrupt the regular one:
 
    ```bash
-   createdb rentals_golden
-   pg_dump rentals | psql --single-transaction --set ON_ERROR_STOP=1 rentals_golden
+   createdb accounts_golden
+   pg_dump accounts | psql --single-transaction --set ON_ERROR_STOP=1 accounts_golden
    ```
 
 3. Clone the golden database for each tenant:
 
    ```sql
    SET file_copy_method = clone;
-   CREATE DATABASE "rentals__cindy" TEMPLATE rentals_golden STRATEGY FILE_COPY;
+   CREATE DATABASE "accounts__cindy" TEMPLATE accounts_golden STRATEGY FILE_COPY;
    ```
 
-Run the SQL in the `deploy` commands of an Okteto Manifest, and delete the clone in its `destroy` commands. The `image` field gives the commands the PostgreSQL client:
+Run the SQL in the `deploy` commands of an Okteto Manifest, and delete the clone in its `destroy` commands. The `image` field gives the commands the PostgreSQL client. In Messages:
 
-```yaml
+```yaml title="accounts/branch/okteto.yaml"
 deploy:
   image: postgres:18-alpine
   commands:
-    - name: Clone the rentals database
-      command: PGHOST=postgresql.staging sh database.sh create ${OKTETO_NAMESPACE}
+    - name: Create the branch of the accounts database
+      command: PGHOST=accounts-postgresql.${SHARED_NAMESPACE:-staging} sh branch.sh ${BRANCH_COMMAND:-create} ${OKTETO_NAMESPACE}
 
 destroy:
   image: postgres:18-alpine
   commands:
-    - name: Delete the clone
-      command: PGHOST=postgresql.staging sh database.sh drop ${OKTETO_NAMESPACE}
+    - name: Delete the branch of the accounts database
+      command: PGHOST=accounts-postgresql.${SHARED_NAMESPACE:-staging} sh branch.sh drop ${OKTETO_NAMESPACE}
 ```
 
-In this example, `database.sh` is a script in your repository that runs the SQL.
+[`branch.sh`](https://github.com/okteto/messages/blob/main/accounts/branch/branch.sh) is the script that runs the SQL. Messages calls each clone a branch. A branch keeps its data when you deploy again. To start again from the current data of the shared database, deploy with `--var BRANCH_COMMAND=reset`.
 
-The Messages sample application keeps these commands in a separate Okteto Manifest, [`accounts/branch/okteto.yaml`](https://github.com/okteto/messages/blob/main/accounts/branch/okteto.yaml), so the clone is optional: developers who want their own copy of the data deploy that manifest in their Overlay Namespace, and the rest use the regular database.
+These commands are in a separate Okteto Manifest, so the clone is optional: developers who want their own copy of the data deploy that manifest in their Overlay Namespace, and the rest use the regular database.
 
 Take these limits into account:
 
@@ -138,41 +140,41 @@ Take these limits into account:
 
 ## Own Database per Subsystem
 
-Deploy each subsystem you change with its own database, in your Overlay Namespace. Because of DNS resolution, the same connection string, such as `postgresql://postgresql:5432/rentals`, now resolves to your copy, without changing the configuration of your services.
+Deploy each subsystem you change with its own database, in your Overlay Namespace. Because of DNS resolution, the same connection string, such as `postgres://delivery-postgresql:5432/delivery`, now resolves to your copy, without changing the configuration of your services.
 
 <Image
-  src={require("@site/static/img/divert-data-clone.webp").default}
-  mobileSrc={require("@site/static/img/divert-data-clone-mobile.webp").default}
-  alt="Cindy's rent service uses its own PostgreSQL database, cloned from the PostgreSQL database of the Shared Namespace with a Volume Snapshot"
+  src={require("@site/static/img/divert-data-clone+1.52.webp").default}
+  mobileSrc={require("@site/static/img/divert-data-clone-mobile+1.52.webp").default}
+  alt="Cindy's delivery-api uses its own PostgreSQL database, cloned from the delivery database of the Shared Namespace with a Volume Snapshot, and calls the shared accounts-grpc"
   borderless
 />
 
-For example, a chart that deploys the rent service and its PostgreSQL database:
+For example, the chart of the delivery subsystem of Messages deploys its services and its PostgreSQL database:
 
-```yaml
+```yaml title="delivery/okteto.yaml"
 deploy:
   commands:
-    - name: Deploy the rent service and its database
-      command: helm upgrade --install rentals rentals/chart --set image=${OKTETO_BUILD_RENT_IMAGE}
+    - name: Deploy the delivery subsystem
+      command: helm upgrade --install delivery chart --set image=${OKTETO_BUILD_DELIVERY_IMAGE}
   divert:
     services:
-      - name: rent
-        namespace: staging
+      - name: delivery-api
+        namespace: ${SHARED_NAMESPACE:-staging}
 ```
 
 There are three ways to initialize your copy:
 
-- **Empty**: your services create their tables at startup. The [Messages sample application](https://github.com/okteto/messages) does this.
-- **Fixtures**: your services, or a command of your Okteto Manifest, also load a set of test data.
+- **Empty**: your services create their tables at startup, as the delivery subsystem of Messages does.
+- **Fixtures**: your services, or a command of your Okteto Manifest, also load a set of test data. The accounts subsystem of Messages creates two accounts at startup.
 - **Volume Snapshot**: restore the database volume from a [Volume Snapshot](application-environments/use-volume-snapshots.mdx) of the Shared Namespace's database:
 
   ```yaml
   apiVersion: v1
   kind: PersistentVolumeClaim
   metadata:
-    name: postgresql-data
+    name: delivery-postgresql-data
     annotations:
-      dev.okteto.com/from-snapshot-name: postgresql-snapshot
+      dev.okteto.com/from-snapshot-name: delivery-postgresql-snapshot
       dev.okteto.com/from-snapshot-namespace: staging
   spec:
     accessModes:
@@ -182,20 +184,22 @@ There are three ways to initialize your copy:
         storage: 10Gi
   ```
 
-This approach works best when each subsystem owns its tables or its database. Its limit is the shared services: while handling one of your requests, a shared service writes to the shared databases, and those writes can reference data that only exists in your copy. If that's a problem, use [database multitenancy](#database-multitenancy).
+This approach works best when each subsystem owns its tables or its database. Its limit is the shared services: while handling one of your requests, a shared service writes to the shared databases, and those writes can reference data that only exists in your copy. For example, the shared `accounts-grpc` stores the charge of a message that only exists in your delivery database. If that's a problem, use [database multitenancy](#database-multitenancy).
 
 ## Shared Database
 
-Your Overlay Namespace can use the databases of the Shared Namespace. Don't deploy a database in your Overlay Namespace, and a connection string with a short service name, such as `mongodb://mongodb:27017/catalog`, resolves to the database of the Shared Namespace. Every service sees the same data, so there are no references to data that only exists in one of the copies.
+Your Overlay Namespace can use the databases of the Shared Namespace. Don't deploy a database in your Overlay Namespace, and a connection string with a short service name, such as `postgres://accounts-postgresql:5432/accounts`, resolves to the database of the Shared Namespace. Every service sees the same data, so there are no references to data that only exists in one of the copies.
 
 Nothing is isolated, so use it when both of these are true:
 
 - **Your changes don't affect the data of other developers**: your services only read, or only write test data of your own, such as an account that nobody else uses.
 - **Your schema changes are backward compatible**: the shared services keep using the same tables.
 
+For example, the `accounts-api` of Messages only reads the accounts database, so Cindy can work on it with the shared database:
+
 <Image
-  src={require("@site/static/img/divert-data-shared.webp").default}
-  mobileSrc={require("@site/static/img/divert-data-shared-mobile.webp").default}
-  alt="Cindy's catalog API runs in her Overlay Namespace and only reads the MongoDB database of the Shared Namespace"
+  src={require("@site/static/img/divert-data-shared+1.52.webp").default}
+  mobileSrc={require("@site/static/img/divert-data-shared-mobile+1.52.webp").default}
+  alt="Cindy's accounts-api runs in her Overlay Namespace and only reads the PostgreSQL database of the Shared Namespace"
   borderless
 />

@@ -11,31 +11,31 @@ Header propagation is forwarding the `baggage` header of an incoming request to 
 
 ## When You Need Header Propagation
 
-In the Movies application, requests enter through an API gateway, which calls the rent service, which calls the catalog service. Cindy deploys the catalog service in her Overlay Namespace and opens the application with `baggage: okteto-divert=cindy`.
+In [Messages](https://github.com/okteto/messages), the sample application of the [Divert quickstart](application-environments/divert/quickstart.mdx), requests to `/v2/messages` reach `delivery-api`, which calls `accounts-grpc`. Cindy deploys the accounts subsystem in her Overlay Namespace and sends her requests with `baggage: okteto-divert=cindy`.
 
-Without propagation, the rent service receives the header, but its call to the catalog service is a new request without it, so the call reaches the shared catalog service:
+Without propagation, `delivery-api` receives the header, but its call to `accounts-grpc` is a new request without it, so the call reaches the shared `accounts-grpc`:
 
 <Image
-  src={require("@site/static/img/divert-propagation-missing.webp").default}
-  mobileSrc={require("@site/static/img/divert-propagation-missing-mobile.webp").default}
-  alt="The rent service receives the baggage header but calls the catalog service without it, so the request reaches the shared catalog service instead of Cindy's"
+  src={require("@site/static/img/divert-propagation-missing+1.52.webp").default}
+  mobileSrc={require("@site/static/img/divert-propagation-missing-mobile+1.52.webp").default}
+  alt="delivery-api receives the baggage header but calls accounts-grpc without it, so the call reaches the shared accounts-grpc instead of Cindy's"
   borderless
 />
 
-With propagation, the rent service forwards the header, and the call reaches Cindy's catalog service:
+With propagation, `delivery-api` forwards the header, and the call reaches Cindy's `accounts-grpc`:
 
 <Image
-  src={require("@site/static/img/divert-propagation.webp").default}
-  mobileSrc={require("@site/static/img/divert-propagation-mobile.webp").default}
-  alt="The rent service forwards the baggage header to the catalog call, and the request reaches Cindy's catalog service"
+  src={require("@site/static/img/divert-propagation+1.52.webp").default}
+  mobileSrc={require("@site/static/img/divert-propagation-mobile+1.52.webp").default}
+  alt="delivery-api forwards the baggage header when it calls accounts-grpc, and the call reaches Cindy's accounts-grpc"
   borderless
 />
 
-The same applies to messages. The producer copies the `baggage` header into the message metadata, and the consumer reads it back and forwards it on the requests it makes to other services while processing the message.
+The same applies to messages. The producer copies the `baggage` header into the message metadata, and the consumer reads it back and forwards it on the requests it makes to other services while processing the message. In Messages, `delivery-api` copies the header into the messages it publishes to RabbitMQ, and `delivery-worker` forwards it when it calls `accounts-grpc`.
 
 You don't need header propagation when:
 
-- Your overlay service is the one that receives the request first, such as the API gateway
+- Your overlay service is the one that receives the request first, such as `delivery-api` for the requests to `/v2/messages`
 - Every service between the entry point and your overlay service runs in your Overlay Namespace. Calls from your Overlay Namespace reach your overlay services without the header
 
 In any other case, every service in the call chain needs to propagate the header, including services you never deploy or change. Add propagation to every service of the application, not only to the ones you are working on.

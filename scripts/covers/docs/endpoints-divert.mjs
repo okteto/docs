@@ -1,14 +1,20 @@
 // Diagrams of the endpoints-divert docs pages, drawn with the light theme of style.mjs.
 // Each entry has the same fields as the entries of covers.mjs.
 //
-// The Divert pages use the Movies application: the Shared Namespace (Staging)
-// runs the whole application, and Cindy's Overlay Namespace runs only the
-// services she changes. Gray rows are shared services, teal rows are Cindy's.
-// Each diagram has a wide version and a stacked version for phones.
+// The Divert pages use Messages (https://github.com/okteto/messages), the
+// application of the Divert quickstart: the Shared Namespace (Staging) runs the
+// whole application, and Cindy's Overlay Namespace runs only the services she
+// changes. Gray rows are shared services, teal rows are Cindy's. Each diagram
+// has a wide version and a stacked version for phones, and shows only the
+// services that its page explains.
+//
+// The files of these diagrams have the +1.52 suffix: the docs of 1.51 and
+// earlier keep the diagrams of the Movies application, without the suffix.
 
 import { C, text, icon, logo, box, circle } from '../style.mjs';
 
-const URL = 'https://movies-staging.okteto.dev';
+const MESSAGES = 'messages-staging.okteto.dev/v2/messages';
+const ACCOUNTS = 'messages-staging.okteto.dev/v2/accounts';
 const ROW = 52;
 
 // A rounded polyline, with an arrowhead at its end unless head is false.
@@ -41,10 +47,10 @@ const line = (points, color = C.dim) => path(points, { color, head: false });
 // The endpoint of the Shared Namespace, without a divert header (blue) and
 // with Cindy's divert header (teal, two lines).
 // The baggage line is the detail of the request, so it's smaller than the URL.
-const bluePill = (x, cy, w, size = 18) => box(x, cy - 24, w, 48, { color: C.blue, radius: 24, strokeWidth: 3 })
-  + text(URL, x + w / 2, cy + size / 3, size, { color: C.blue });
-const tealPill = (x, cy, w, size = 18) => box(x, cy - 38, w, 76, { color: C.teal, radius: 26, strokeWidth: 3 })
-  + text(URL, x + w / 2, cy - 7, size, { color: C.teal }) + text('baggage: okteto-divert=cindy', x + w / 2, cy + 22, size - 2, { color: C.teal });
+const bluePill = (x, cy, w, url = MESSAGES) => box(x, cy - 24, w, 48, { color: C.blue, radius: 24, strokeWidth: 3 })
+  + text(url, x + w / 2, cy + 6, 18, { color: C.blue });
+const tealPill = (x, cy, w, url = MESSAGES) => box(x, cy - 38, w, 76, { color: C.teal, radius: 26, strokeWidth: 3 })
+  + text(url, x + w / 2, cy - 7, 18, { color: C.teal }) + text('baggage: okteto-divert=cindy', x + w / 2, cy + 22, 16, { color: C.teal });
 
 // A Namespace: Staging (the Shared Namespace) or Cindy (her Overlay
 // Namespace), with the Kubernetes mark and its name on its top edge. The mark
@@ -63,9 +69,9 @@ function ns(x, y, w, h, kind) {
 }
 
 // A dashed subsystem or database server inside a Namespace, titled on its top edge.
-function group(x, y, w, h, title, { right = false, color = C.dim } = {}) {
+function group(x, y, w, h, title, { right = false, tx: left, color = C.dim } = {}) {
   const tw = title.length * 13.4 + 30;
-  const tx = right ? x + w - 20 - tw : x + 20;
+  const tx = left ?? (right ? x + w - 20 - tw : x + 20);
   return box(x, y, w, h, { color, radius: 16, strokeWidth: 2.5, dashed: true })
     + `<rect x="${tx}" y="${y - 5}" width="${tw}" height="10" fill="${C.background}"/>`
     + text(title, tx + 12, y + 8, 22, { anchor: 'start', color: C.text });
@@ -81,305 +87,248 @@ const db = (x, y, w, label, teal = false) => svc(x, y, w, label, { teal, ic: 'da
 const label = (string, x, y, { color = C.teal, anchor = 'start' } = {}) => text(string, x, y, 22, { color, anchor });
 
 // ---------------------------------------------------------------------------
-// Divert: requests with Cindy's divert header go through the shared rent
-// service, and the calls to the catalog service reach Cindy's, which uses its
+// Divert: requests with Cindy's divert header go through the shared
+// delivery-api, and its calls to accounts-grpc reach Cindy's, which uses its
 // own database.
 
 function overviewWide() {
-  // G is the row of the API Gateway: the two endpoints, and the Catalog and
-  // Rent rows, sit at the same distance above and below it. Rent is the lower
-  // one, so its call to Cindy's catalog service goes straight down.
-  const G = 210;
-  const R = 495; // Cindy's row
-  return bluePill(30, G - 50, 380, 20) + tealPill(30, G + 50, 380, 20)
-    + ns(440, 60, 730, 300, 'shared')
-    + svc(478, G - 26, 200, 'API Gateway')
-    + svc(743, G - 101, 170, 'Catalog') + db(943, G - 101, 190, 'MongoDB')
-    + svc(743, G + 49, 170, 'Rent') + db(943, G + 49, 190, 'MongoDB')
-    + line([[913, G - 75], [943, G - 75]]) + line([[913, G + 75], [943, G + 75]])
-    + path([[828, G + 49], [828, G - 45]])
-    + path([[678, G - 10], [710, G - 10], [710, G - 75], [739, G - 75]]) + path([[678, G + 10], [710, G + 10], [710, G + 75], [739, G + 75]])
-    + path([[410, G - 50], [474, G - 12]], { color: C.blue }) + path([[410, G + 50], [474, G + 12]], { color: C.teal })
-    + ns(440, 420, 730, 150, 'overlay')
-    + svc(615, R - 26, 170, 'Catalog', { teal: true }) + db(815, R - 26, 190, 'MongoDB', true)
-    + line([[785, R], [815, R]], C.teal)
-    // The API Gateway and the shared rent service enter Cindy's catalog
-    // service at the same distance from its center.
-    + path([[640, G + 26], [640, R - 30]], { color: C.teal })
-    + path([[760, G + 101], [760, R - 30]], { color: C.teal });
+  const G = 175; // the row of the shared services
+  const R = 425; // Cindy's row
+  return bluePill(10, G - 50, 420) + tealPill(10, G + 50, 420)
+    + ns(460, 80, 730, 190, 'shared')
+    + svc(500, G - 26, 190, 'delivery-api') + svc(735, G - 26, 210, 'accounts-grpc') + db(965, G - 26, 190, 'PostgreSQL')
+    + path([[430, G - 50], [496, G - 12]], { color: C.blue }) + path([[430, G + 50], [496, G + 12]], { color: C.teal })
+    + path([[690, G], [731, G]]) + line([[945, G], [965, G]])
+    + ns(460, 330, 730, 190, 'overlay')
+    + svc(735, R - 26, 210, 'accounts-grpc', { teal: true }) + db(965, R - 26, 190, 'PostgreSQL', true) + line([[945, R], [965, R]], C.teal)
+    + path([[655, G + 26], [655, R], [731, R]], { color: C.teal });
 }
 
 function overviewNarrow() {
   // The two endpoints overlap in the middle, and their arrows mirror each other.
   return bluePill(30, 50, 420) + tealPill(150, 135, 420)
-    + path([[60, 74], [60, 205], [250, 205], [250, 266]], { color: C.blue }) + path([[540, 173], [540, 205], [350, 205], [350, 266]], { color: C.teal })
-    + ns(30, 230, 540, 370, 'shared')
-    + svc(170, 270, 260, 'API Gateway')
-    + svc(80, 380, 220, 'Catalog') + db(320, 380, 200, 'MongoDB')
-    + svc(80, 520, 220, 'Rent') + db(320, 520, 200, 'MongoDB')
-    + line([[300, 406], [320, 406]]) + line([[300, 546], [320, 546]])
-    + path([[200, 322], [200, 376]]) + path([[430, 296], [540, 296], [540, 476], [240, 476], [240, 516]]) + path([[120, 520], [120, 436]])
-    + ns(30, 660, 540, 160, 'overlay')
-    + svc(80, 714, 220, 'Catalog', { teal: true }) + db(320, 714, 200, 'MongoDB', true)
-    + line([[300, 740], [320, 740]], C.teal)
-    + path([[170, 296], [42, 296], [42, 740], [76, 740]], { color: C.teal })
-    + path([[260, 572], [260, 710]], { color: C.teal });
+    + path([[60, 74], [60, 190], [250, 190], [250, 266]], { color: C.blue }) + path([[540, 173], [540, 190], [350, 190], [350, 266]], { color: C.teal })
+    + ns(30, 230, 540, 240, 'shared')
+    + svc(170, 270, 260, 'delivery-api') + svc(80, 380, 220, 'accounts-grpc') + db(330, 380, 190, 'PostgreSQL')
+    + path([[220, 322], [220, 376]]) + line([[300, 406], [330, 406]])
+    + ns(30, 530, 540, 160, 'overlay')
+    + svc(80, 584, 220, 'accounts-grpc', { teal: true }) + db(330, 584, 190, 'PostgreSQL', true) + line([[300, 610], [330, 610]], C.teal)
+    + path([[430, 296], [545, 296], [545, 500], [250, 500], [250, 580]], { color: C.teal });
 }
 
 // ---------------------------------------------------------------------------
-// Data Cloning: Cindy's rent service uses its own database, cloned from the
-// shared one with a Volume Snapshot, and calls the shared catalog service.
-
-function cloneWide(dbName = 'MongoDB', snapshot = false) {
-  // G is the row of the API Gateway: the two endpoints, and the Rent and
-  // Catalog rows, sit at the same distance above and below it.
-  const G = 210;
-  const R = 495; // Cindy's row
-  let out = bluePill(30, G - 50, 380, 20) + tealPill(30, G + 50, 380, 20)
-    + ns(440, 60, 730, 300, 'shared')
-    + svc(478, G - 26, 200, 'API Gateway')
-    + svc(743, G - 101, 170, 'Rent') + db(943, G - 101, 190, dbName)
-    + svc(743, G + 49, 170, 'Catalog') + db(943, G + 49, 190, 'MongoDB')
-    + line([[913, G - 75], [943, G - 75]]) + line([[913, G + 75], [943, G + 75]])
-    + path([[828, G - 49], [828, G + 45]])
-    + path([[678, G - 10], [710, G - 10], [710, G - 75], [739, G - 75]]) + path([[678, G + 10], [710, G + 10], [710, G + 75], [739, G + 75]])
-    + path([[410, G - 50], [474, G - 12]], { color: C.blue }) + path([[410, G + 50], [474, G + 12]], { color: C.teal })
-    + ns(440, 420, 730, 150, 'overlay')
-    + svc(610, R - 26, 170, 'Rent', { teal: true }) + db(810, R - 26, 190, dbName, true)
-    + line([[780, R], [810, R]], C.teal)
-    + path([[630, G + 26], [630, R - 30]], { color: C.teal })
-    + path([[760, R - 26], [760, G + 105]], { color: C.teal });
-  if (snapshot) {
-    out += path([[1133, G - 75], [1152, G - 75], [1152, R], [1006, R]], { color: C.teal, dashed: true })
-      + label('Volume Snapshot', 1138, 398, { anchor: 'end' });
-  }
-  return out;
-}
-
-function cloneNarrow(dbName = 'MongoDB', snapshot = false) {
-  // The two endpoints overlap in the middle, and their arrows mirror each other.
-  let out = bluePill(30, 50, 420) + tealPill(150, 135, 420)
-    + path([[60, 74], [60, 205], [250, 205], [250, 266]], { color: C.blue }) + path([[540, 173], [540, 205], [350, 205], [350, 266]], { color: C.teal })
-    + ns(30, 230, 540, 370, 'shared')
-    + svc(170, 270, 260, 'API Gateway')
-    + svc(80, 380, 220, 'Rent') + db(320, 380, 200, dbName)
-    + svc(80, 520, 220, 'Catalog') + db(320, 520, 200, 'MongoDB')
-    + line([[300, 406], [320, 406]]) + line([[300, 546], [320, 546]])
-    + path([[200, 322], [200, 376]]) + path([[430, 296], [540, 296], [540, 476], [240, 476], [240, 516]]) + path([[120, 432], [120, 516]])
-    + ns(30, 660, 540, 160, 'overlay')
-    + svc(80, 714, 220, 'Rent', { teal: true }) + db(320, 714, 200, dbName, true)
-    + line([[300, 740], [320, 740]], C.teal)
-    + path([[170, 296], [42, 296], [42, 740], [76, 740]], { color: C.teal })
-    + path([[260, 714], [260, 576]], { color: C.teal });
-  if (snapshot) {
-    out += path([[520, 406], [558, 406], [558, 740], [524, 740]], { color: C.teal, dashed: true })
-      + label('Volume Snapshot', 536, 640, { anchor: 'end' });
-  }
-  return out;
-}
-
-// ---------------------------------------------------------------------------
-// Header Propagation: the rent service forwards the baggage header, or not.
+// Header Propagation: delivery-api forwards the baggage header, or not.
 
 function propagationWide(propagates) {
-  const G = 195; // the row of the shared services
-  const R = 465; // Cindy's row
-  let out = tealPill(30, G, 380, 20) + path([[410, G], [466, G]], { color: C.teal })
-    + ns(440, 80, 730, 230, 'shared')
-    + svc(470, G - 26, 220, 'API Gateway') + svc(745, G - 26, 170, 'Rent') + svc(970, G - 26, 170, 'Catalog')
-    + path([[690, G], [741, G]], { color: C.teal }) + label('baggage', 717, G - 40, { anchor: 'middle' })
-    + ns(440, 380, 730, 170, 'overlay') + svc(970, R - 26, 170, 'Catalog', { teal: true });
+  const G = 175; // the row of the shared services
+  const R = 425; // Cindy's row
+  let out = tealPill(10, G, 420) + path([[430, G], [506, G]], { color: C.teal })
+    + ns(460, 80, 730, 190, 'shared') + svc(510, G - 26, 200, 'delivery-api') + svc(925, G - 26, 215, 'accounts-grpc')
+    + ns(460, 330, 730, 190, 'overlay') + svc(925, R - 26, 215, 'accounts-grpc', { teal: true });
   if (propagates) {
-    out += path([[830, G + 26], [830, R], [966, R]], { color: C.teal }) + label('baggage', 845, 352);
+    out += path([[660, G + 26], [660, R], [921, R]], { color: C.teal }) + label('baggage', 795, R - 16, { anchor: 'middle' });
   } else {
-    out += path([[915, G], [966, G]]) + label('no baggage', 942, G - 40, { color: C.dim, anchor: 'middle' });
+    out += path([[710, G], [921, G]]) + label('no baggage', 813, G - 16, { color: C.dim, anchor: 'middle' });
   }
   return out;
 }
 
 function propagationNarrow(propagates) {
   let out = tealPill(30, 55, 540) + path([[300, 93], [300, 196]], { color: C.teal })
-    + ns(30, 150, 540, 360, 'shared')
-    + svc(170, 200, 260, 'API Gateway') + svc(170, 310, 260, 'Rent') + svc(170, 420, 260, 'Catalog')
-    + path([[300, 252], [300, 306]], { color: C.teal }) + label('baggage', 316, 286)
-    + ns(30, 570, 540, 170, 'overlay') + svc(170, 650, 260, 'Catalog', { teal: true });
+    + ns(30, 150, 540, 262, 'shared') + svc(170, 200, 260, 'delivery-api') + svc(170, 310, 260, 'accounts-grpc')
+    + ns(30, 472, 540, 152, 'overlay') + svc(170, 522, 260, 'accounts-grpc', { teal: true });
   if (propagates) {
-    out += path([[430, 336], [500, 336], [500, 676], [434, 676]], { color: C.teal }) + label('baggage', 488, 548, { anchor: 'end' });
+    out += path([[430, 226], [500, 226], [500, 548], [434, 548]], { color: C.teal }) + label('baggage', 486, 450, { anchor: 'end' });
   } else {
-    out += path([[300, 362], [300, 416]]) + label('no baggage', 316, 396, { color: C.dim });
+    out += path([[300, 252], [300, 306]]) + label('no baggage', 316, 286, { color: C.dim });
   }
   return out;
 }
 
 // ---------------------------------------------------------------------------
-// Queue Splitting: each subsystem owns its broker.
+// Queue Splitting: the delivery subsystem owns its broker, and calls the
+// accounts subsystem through its gRPC API.
 
-// A subsystem in a row: API, Kafka, worker, and the database they share. It has
-// the same padding above and below its content, and 50px between its dashed
-// border and the services, so the arrows that enter it have room.
-function subsystemWide(y, api, worker, dbName, teal = false, title = 'Rentals subsystem') {
+// The delivery subsystem in a row: API, RabbitMQ, worker, and the database
+// they share. It has the same padding on every side, and 50px between its
+// dashed border and the services, so the arrows that enter it have room. The
+// services are on the side of the accounts subsystem, which they call: at the
+// bottom in Staging, and at the top in Cindy's Namespace.
+function deliveryWide(y, teal = false) {
   const c = teal ? C.teal : C.dim;
-  const r = y + 36; // the top of the first row
-  return group(390, y, 750, 210, title, { color: c })
-    + svc(440, r, 210, api, { teal }) + db(695, r, 120, 'Kafka', teal) + svc(860, r, 230, worker, { teal })
-    + path([[650, r + 26], [691, r + 26]], { color: c }) + path([[815, r + 26], [856, r + 26]], { color: c })
-    + db(655, r + 86, 200, dbName, teal)
-    + line([[545, r + 52], [545, r + 112], [655, r + 112]], c) + line([[975, r + 52], [975, r + 112], [855, r + 112]], c);
+  const r = teal ? y + 36 : y + 122; // the row of the services
+  const d = teal ? y + 122 : y + 36; // the row of the database
+  const edge = teal ? r + 52 : r;
+  return group(150, y, 990, 210, 'Delivery subsystem', { color: c, tx: teal ? 510 : undefined })
+    + svc(200, r, 235, 'delivery-api', { teal }) + db(555, r, 180, 'RabbitMQ', teal) + svc(855, r, 235, 'delivery-worker', { teal })
+    + path([[435, r + 26], [551, r + 26]], { color: c }) + path([[735, r + 26], [851, r + 26]], { color: c })
+    + db(545, d, 200, 'PostgreSQL', teal)
+    + line([[270, edge], [270, d + 26], [545, d + 26]], c) + line([[1020, edge], [1020, d + 26], [745, d + 26]], c);
 }
 
 function queuesWide(overlay) {
-  // The endpoints reach the API Gateway through the left border of the
-  // Namespace, so no arrow crosses its name. Every Namespace keeps 50px above
-  // its first subsystem, and 40px below and at the right of its subsystems.
-  const T = 190;
-  const B = 440;
-  const G = (T + B) / 2 + 62; // halfway between the two API rows
-  let out = bluePill(20, 60, 360) + ns(90, 140, 1090, 550, 'shared')
-    + svc(125, G - 26, 210, 'API Gateway')
-    + subsystemWide(T, 'Rent API', 'Rent Worker', 'PostgreSQL')
-    + subsystemWide(B, 'Catalog API', 'Catalog Worker', 'MongoDB', false, 'Catalog subsystem')
-    + path([[335, G - 10], [362, G - 10], [362, T + 62], [436, T + 62]]) + path([[335, G + 10], [362, G + 10], [362, B + 62], [436, B + 62]]);
+  // Every Namespace keeps 50px above its first subsystem, and 40px below and
+  // at the right of its subsystems.
+  const T = 195;
+  const A = T + 290; // the accounts subsystem
+  let out = bluePill(20, 60, 420) + path([[50, 84], [50, T + 148], [196, T + 148]], { color: C.blue })
+    + ns(90, 145, 1090, 504, 'shared') + deliveryWide(T)
+    + group(150, A, 990, 124, 'Accounts subsystem') + svc(540, A + 36, 210, 'accounts-grpc') + db(890, A + 36, 200, 'PostgreSQL')
+    + line([[750, A + 62], [890, A + 62]])
+    + path([[317, T + 174], [317, T + 250], [600, T + 250], [600, A + 32]]) + path([[973, T + 174], [973, T + 250], [690, T + 250], [690, A + 32]]);
   if (overlay) {
-    out += path([[50, 84], [50, G - 10], [121, G - 10]], { color: C.blue })
-      + tealPill(400, 60, 360) + path([[420, 98], [420, 112], [70, 112], [70, G + 10], [121, G + 10]], { color: C.teal })
-      + ns(90, 750, 1090, 300, 'overlay')
-      + subsystemWide(800, 'Rent API', 'Rent Worker', 'PostgreSQL', true)
-      + path([[300, G + 26], [300, 862], [436, 862]], { color: C.teal });
-  } else {
-    out += path([[50, 84], [50, G], [121, G]], { color: C.blue });
+    out += ns(90, 729, 1090, 300, 'overlay') + deliveryWide(779, true)
+      + path([[317, 815], [317, 689], [600, 689], [600, A + 92]], { color: C.teal }) + path([[973, 815], [973, 689], [690, 689], [690, A + 92]], { color: C.teal })
+      + tealPill(20, 1110, 420) + path([[50, 1072], [50, 841], [196, 841]], { color: C.teal });
   }
   return out;
 }
 
-// A subsystem in a column: API, Kafka, worker, and the database on the right,
-// with the same paddings as the wide one.
-function subsystemNarrow(y, api, worker, dbName, teal = false, title = 'Rentals subsystem') {
+// The delivery subsystem in a column, with the database on the right. In
+// Cindy's Namespace it's upside down, with the worker next to the accounts
+// subsystem.
+function deliveryNarrow(y, teal = false) {
   const c = teal ? C.teal : C.dim;
   const r = y + 50;
-  return group(50, y, 540, 302, title, { right: true, color: c })
-    + svc(100, r, 220, api, { teal }) + db(100, r + 80, 220, 'Kafka', teal) + svc(100, r + 160, 220, worker, { teal })
-    + path([[210, r + 52], [210, r + 76]], { color: c }) + path([[210, r + 132], [210, r + 156]], { color: c })
-    + db(350, r + 80, 190, dbName, teal)
-    + line([[320, r + 14], [445, r + 14], [445, r + 80]], c) + line([[320, r + 198], [445, r + 198], [445, r + 132]], c);
+  const [first, last] = teal ? ['delivery-worker', 'delivery-api'] : ['delivery-api', 'delivery-worker'];
+  return group(50, y, 540, 312, 'Delivery subsystem', { right: true, color: c })
+    + svc(100, r, 230, first, { teal }) + db(100, r + 80, 230, 'RabbitMQ', teal) + svc(100, r + 160, 230, last, { teal })
+    + (teal
+      ? path([[215, r + 160], [215, r + 136]], { color: c }) + path([[215, r + 80], [215, r + 56]], { color: c })
+      : path([[215, r + 52], [215, r + 76]], { color: c }) + path([[215, r + 132], [215, r + 156]], { color: c }))
+    + db(355, r + 80, 190, 'PostgreSQL', teal)
+    + line([[330, r + 26], [450, r + 26], [450, r + 80]], c) + line([[330, r + 186], [450, r + 186], [450, r + 132]], c);
 }
 
 function queuesNarrow(overlay) {
-  const top = overlay ? 100 : 0;
-  let out = '';
+  const A = 532; // the accounts subsystem
+  let out = bluePill(110, 50, 420) + path([[260, 74], [260, 226]], { color: C.blue })
+    + ns(30, 130, 580, 574, 'shared') + deliveryNarrow(180)
+    + group(50, A, 540, 152, 'Accounts subsystem', { right: true }) + svc(100, A + 50, 230, 'accounts-grpc') + db(355, A + 50, 190, 'PostgreSQL')
+    + line([[330, A + 76], [355, A + 76]])
+    + path([[100, 256], [74, 256], [74, A + 76], [96, A + 76]]) + path([[215, 442], [215, A + 46]]);
   if (overlay) {
-    out += bluePill(30, 50, 420) + tealPill(190, 135, 420)
-      + path([[60, 74], [60, 205], [270, 205], [270, 266]], { color: C.blue })
-      + path([[580, 173], [580, 205], [370, 205], [370, 266]], { color: C.teal });
-  } else {
-    out += bluePill(110, 50, 420) + path([[320, 74], [320, 166]], { color: C.blue });
-  }
-  out += ns(30, 130 + top, 580, 824, 'shared')
-    + svc(190, 170 + top, 260, 'API Gateway')
-    + subsystemNarrow(270 + top, 'Rent API', 'Rent Worker', 'PostgreSQL')
-    + subsystemNarrow(612 + top, 'Catalog API', 'Catalog Worker', 'MongoDB', false, 'Catalog subsystem')
-    + path([[210, 222 + top], [210, 316 + top]]) + path([[190, 196 + top], [40, 196 + top], [40, 688 + top], [96, 688 + top]]);
-  if (overlay) {
-    out += ns(30, 1014 + top, 580, 392, 'overlay')
-      + subsystemNarrow(1064 + top, 'Rent API', 'Rent Worker', 'PostgreSQL', true)
-      + path([[450, 196 + top], [600, 196 + top], [600, 1040 + top], [210, 1040 + top], [210, 1110 + top]], { color: C.teal });
+    out += ns(30, 784, 580, 382, 'overlay') + deliveryNarrow(834, true)
+      + path([[270, 884], [270, A + 106]], { color: C.teal })
+      + path([[100, 1070], [74, 1070], [74, 819], [205, 819], [205, A + 106]], { color: C.teal })
+      + tealPill(110, 1254, 420) + path([[215, 1216], [215, 1100]], { color: C.teal });
   }
   return out;
 }
 
-// Message-level routing: both rent workers share the broker and filter by the header.
+// Message-level routing: both workers share the broker and filter by the header.
 function routingWide() {
-  // Both Namespaces have the same height and the same paddings, and the four
+  // Both Namespaces have the same height and the same paddings, and the three
   // services of the row are evenly spaced. The endpoints enter through the
   // left border, clear of the name of the Namespace.
-  const G = 216;
-  return bluePill(20, 60, 360) + tealPill(400, 60, 360)
-    + path([[50, 84], [50, G - 10], [121, G - 10]], { color: C.blue })
-    + path([[420, 98], [420, 112], [70, 112], [70, G + 10], [121, G + 10]], { color: C.teal })
-    + ns(90, 130, 1090, 190, 'shared')
-    + svc(125, G - 26, 210, 'API Gateway') + svc(432, G - 26, 170, 'Rent API') + db(699, G - 26, 140, 'Broker') + svc(935, G - 26, 210, 'Rent Worker')
-    + path([[335, G], [428, G]]) + path([[602, G], [695, G]]) + path([[839, G], [931, G]])
-    + label('baggage in message headers', 769, 284, { color: C.dim, anchor: 'end' })
-    + label('skips okteto-divert=cindy', 1145, 284, { color: C.dim, anchor: 'end' })
-    + ns(90, 380, 1090, 190, 'overlay')
-    + svc(935, 440, 210, 'Rent Worker', { teal: true }) + label('only okteto-divert=cindy', 1145, 534, { anchor: 'end' })
-    + path([[800, G + 26], [800, 466], [931, 466]], { color: C.teal });
+  const G = 231;
+  return bluePill(20, 60, 420) + tealPill(460, 60, 420)
+    + path([[50, 84], [50, G - 10], [146, G - 10]], { color: C.blue })
+    + path([[480, 98], [480, 113], [70, 113], [70, G + 10], [146, G + 10]], { color: C.teal })
+    + ns(90, 145, 1090, 190, 'shared')
+    + svc(150, G - 26, 205, 'delivery-api') + db(545, G - 26, 150, 'Broker') + svc(885, G - 26, 235, 'delivery-worker')
+    + path([[355, G], [541, G]]) + path([[695, G], [881, G]])
+    + label('baggage in message headers', 640, 299, { color: C.dim, anchor: 'end' })
+    + label('skips okteto-divert=cindy', 1002, 299, { color: C.dim, anchor: 'middle' })
+    + ns(90, 395, 1090, 190, 'overlay')
+    + svc(885, 455, 235, 'delivery-worker', { teal: true }) + label('only okteto-divert=cindy', 1002, 549, { anchor: 'middle' })
+    + path([[665, G + 26], [665, 481], [881, 481]], { color: C.teal });
 }
 
 function routingNarrow() {
   return bluePill(30, 50, 420) + tealPill(190, 135, 420)
-    + path([[60, 74], [60, 205], [270, 205], [270, 266]], { color: C.blue }) + path([[580, 173], [580, 205], [370, 205], [370, 266]], { color: C.teal })
-    + ns(30, 230, 580, 470, 'shared')
-    + svc(190, 270, 260, 'API Gateway') + svc(190, 370, 260, 'Rent API') + db(190, 470, 260, 'Broker') + svc(190, 590, 260, 'Rent Worker')
-    + path([[320, 322], [320, 366]]) + path([[320, 422], [320, 466]]) + path([[320, 522], [320, 586]])
-    + label('baggage in message headers', 545, 562, { color: C.dim, anchor: 'end' })
-    + label('skips okteto-divert=cindy', 320, 674, { color: C.dim, anchor: 'middle' })
-    + ns(30, 760, 580, 180, 'overlay')
-    + svc(190, 810, 260, 'Rent Worker', { teal: true }) + label('only okteto-divert=cindy', 320, 910, { anchor: 'middle' })
-    + path([[450, 496], [560, 496], [560, 836], [454, 836]], { color: C.teal });
+    + path([[60, 74], [60, 190], [270, 190], [270, 266]], { color: C.blue }) + path([[580, 173], [580, 190], [370, 190], [370, 266]], { color: C.teal })
+    + ns(30, 230, 580, 370, 'shared')
+    + svc(190, 270, 260, 'delivery-api') + db(190, 370, 260, 'Broker') + svc(190, 490, 260, 'delivery-worker')
+    + path([[320, 322], [320, 366]]) + path([[320, 422], [320, 486]])
+    + label('baggage in headers', 336, 462, { color: C.dim })
+    + label('skips okteto-divert=cindy', 320, 574, { color: C.dim, anchor: 'middle' })
+    + ns(30, 660, 580, 180, 'overlay')
+    + svc(190, 710, 260, 'delivery-worker', { teal: true }) + label('only okteto-divert=cindy', 320, 810, { anchor: 'middle' })
+    + path([[450, 396], [560, 396], [560, 736], [454, 736]], { color: C.teal });
 }
 
 // ---------------------------------------------------------------------------
-// Data Cloning.
+// Data Cloning. Cindy's requests go to the services of her own Namespace, so
+// each endpoint has its own row. In the stacked versions, the endpoint without
+// a divert header is over Staging, and Cindy's is under her Namespace.
 
+// Cindy's accounts-api only reads the shared database.
 function sharedDataWide() {
   const G = 175; // the row of the shared services
   const R = 425; // Cindy's row
-  return bluePill(30, G - 50, 380, 20) + tealPill(30, G + 50, 380, 20)
-    + ns(440, 80, 730, 190, 'shared')
-    + svc(465, G - 26, 220, 'API Gateway') + svc(745, G - 26, 200, 'Catalog API') + db(975, G - 26, 170, 'MongoDB')
-    + path([[685, G], [741, G]]) + line([[945, G], [975, G]])
-    + path([[410, G - 50], [461, G - 12]], { color: C.blue }) + path([[410, G + 50], [461, G + 12]], { color: C.teal })
-    + ns(440, 330, 730, 190, 'overlay') + svc(745, R - 26, 200, 'Catalog API', { teal: true })
-    + path([[650, G + 26], [650, R], [741, R]], { color: C.teal })
-    + path([[945, R], [1060, R], [1060, G + 30]], { color: C.teal }) + label('reads', 1075, 306);
+  return bluePill(10, G, 420, ACCOUNTS) + tealPill(10, R, 420, ACCOUNTS)
+    + ns(460, 80, 730, 190, 'shared') + svc(550, G - 26, 210, 'accounts-api') + db(900, G - 26, 200, 'PostgreSQL') + line([[760, G], [900, G]])
+    + ns(460, 330, 730, 190, 'overlay') + svc(550, R - 26, 210, 'accounts-api', { teal: true })
+    + path([[430, G], [546, G]], { color: C.blue }) + path([[430, R], [546, R]], { color: C.teal })
+    + path([[760, R], [1000, R], [1000, G + 30]], { color: C.teal }) + label('reads', 1015, 306);
 }
 
 function sharedDataNarrow() {
-  return bluePill(30, 50, 420) + tealPill(150, 135, 420)
-    + path([[60, 74], [60, 205], [250, 205], [250, 266]], { color: C.blue }) + path([[540, 173], [540, 205], [350, 205], [350, 266]], { color: C.teal })
-    + ns(30, 230, 540, 240, 'shared')
-    + svc(170, 270, 260, 'API Gateway') + svc(80, 380, 220, 'Catalog API') + db(320, 380, 200, 'MongoDB')
-    + path([[200, 322], [200, 376]]) + line([[300, 406], [320, 406]])
-    + ns(30, 530, 540, 170, 'overlay') + svc(80, 600, 220, 'Catalog API', { teal: true })
-    + path([[170, 296], [42, 296], [42, 626], [76, 626]], { color: C.teal })
-    + path([[300, 626], [420, 626], [420, 436]], { color: C.teal }) + label('reads', 434, 506);
+  return bluePill(90, 50, 420, ACCOUNTS) + path([[260, 74], [260, 180]], { color: C.blue })
+    + ns(30, 130, 540, 160, 'shared') + svc(80, 184, 220, 'accounts-api') + db(330, 184, 190, 'PostgreSQL') + line([[300, 210], [330, 210]])
+    + ns(30, 350, 540, 160, 'overlay') + svc(80, 404, 220, 'accounts-api', { teal: true })
+    + path([[300, 430], [425, 430], [425, 240]], { color: C.teal }) + label('reads', 440, 328)
+    + tealPill(90, 598, 420, ACCOUNTS) + path([[260, 560], [260, 460]], { color: C.teal });
 }
 
+// Cindy's delivery-api uses its own database, cloned from the shared one with
+// a Volume Snapshot, and calls the shared accounts-grpc.
+function cloneWide() {
+  const A = 135; // the row of the shared delivery subsystem
+  const B = 285; // the row of the shared accounts subsystem
+  const R = 495; // Cindy's row
+  return bluePill(10, A, 420) + tealPill(10, R, 420)
+    + ns(460, 60, 730, 300, 'shared')
+    + svc(550, A - 26, 210, 'delivery-api') + db(820, A - 26, 200, 'PostgreSQL') + line([[760, A], [820, A]])
+    + svc(550, B - 26, 210, 'accounts-grpc') + db(820, B - 26, 200, 'PostgreSQL') + line([[760, B], [820, B]])
+    + ns(460, 420, 730, 150, 'overlay')
+    + svc(550, R - 26, 210, 'delivery-api', { teal: true }) + db(820, R - 26, 200, 'PostgreSQL', true) + line([[760, R], [820, R]], C.teal)
+    + path([[430, A], [546, A]], { color: C.blue }) + path([[430, R], [546, R]], { color: C.teal })
+    + path([[655, A + 26], [655, B - 30]]) + path([[655, R - 26], [655, B + 30]], { color: C.teal })
+    + path([[1020, A], [1105, A], [1105, R], [1024, R]], { color: C.teal, dashed: true }) + label('Volume Snapshot', 1089, 398, { anchor: 'end' });
+}
+
+function cloneNarrow() {
+  return bluePill(90, 50, 420) + path([[260, 74], [260, 180]], { color: C.blue })
+    + ns(30, 130, 540, 280, 'shared')
+    + svc(80, 184, 220, 'delivery-api') + db(330, 184, 190, 'PostgreSQL') + line([[300, 210], [330, 210]])
+    + svc(80, 304, 220, 'accounts-grpc') + db(330, 304, 190, 'PostgreSQL') + line([[300, 330], [330, 330]])
+    + path([[220, 236], [220, 300]])
+    + ns(30, 490, 540, 160, 'overlay')
+    + svc(80, 544, 220, 'delivery-api', { teal: true }) + db(330, 544, 190, 'PostgreSQL', true) + line([[300, 570], [330, 570]], C.teal)
+    + path([[220, 544], [220, 360]], { color: C.teal })
+    + path([[520, 210], [548, 210], [548, 570], [524, 570]], { color: C.teal, dashed: true }) + label('Volume Snapshot', 532, 458, { anchor: 'end' })
+    + tealPill(90, 738, 420) + path([[260, 700], [260, 600]], { color: C.teal });
+}
+
+// The shared accounts-grpc selects the database by the divert header.
 function multitenancyWide() {
-  // G is the row of the API Gateway, halfway between the Rent API (A) and the
-  // Catalog API (B). Each database server has the same padding on every side,
-  // and 40px to the right and bottom borders of the Namespace.
-  const G = 285;
-  const A = G - 120;
-  const B = G + 120;
-  const R = 711; // Cindy's row
-  return bluePill(20, G - 50, 340) + tealPill(20, G + 50, 340)
-    + path([[360, G - 50], [396, G - 12]], { color: C.blue }) + path([[360, G + 50], [396, G + 12]], { color: C.teal })
-    + ns(380, 60, 800, 516, 'shared')
-    + svc(400, G - 26, 190, 'API Gateway') + svc(620, A - 26, 190, 'Rent API') + svc(620, B - 26, 190, 'Catalog API')
-    + group(840, A - 61, 300, 192, 'PostgreSQL') + db(880, A - 26, 220, 'rentals') + db(880, A + 44, 220, 'rentals__cindy', true)
-    + group(840, B - 61, 300, 192, 'MongoDB') + db(880, B - 26, 220, 'catalog') + db(880, B + 44, 220, 'catalog__cindy', true)
-    + path([[590, G - 10], [605, G - 10], [605, A], [616, A]]) + path([[590, G + 10], [605, G + 10], [605, B], [616, B]])
-    + path([[810, A - 8], [876, A - 8]]) + path([[810, B - 8], [876, B - 8]])
-    + path([[810, A + 12], [825, A + 12], [825, A + 70], [876, A + 70]], { color: C.teal }) + label('okteto-divert=cindy', 715, A - 40, { anchor: 'middle' })
-    + ns(380, 636, 800, 150, 'overlay') + svc(620, R - 26, 190, 'Catalog API', { teal: true })
-    + path([[575, G + 26], [575, R], [616, R]], { color: C.teal })
-    + path([[810, R], [825, R], [825, B + 70], [876, B + 70]], { color: C.teal });
+  // The database server has the same padding on every side, and 40px to the
+  // right and bottom borders of the Namespace. Its two databases sit at the
+  // same distance from the row of the services.
+  const G = 291; // the row of the shared services
+  const R = 562; // Cindy's row
+  return bluePill(20, 60, 420) + path([[50, 84], [50, G], [146, G]], { color: C.blue })
+    + ns(90, 145, 1090, 282, 'shared')
+    + svc(150, G - 26, 210, 'delivery-api') + svc(480, G - 26, 210, 'accounts-grpc')
+    + group(820, G - 96, 320, 192, 'PostgreSQL') + db(860, G - 61, 240, 'accounts') + db(860, G + 9, 240, 'accounts__cindy', true)
+    + path([[360, G], [476, G]])
+    + path([[690, G - 10], [755, G - 10], [755, G - 35], [856, G - 35]]) + path([[690, G + 10], [755, G + 10], [755, G + 35], [856, G + 35]], { color: C.teal })
+    + ns(90, 487, 1090, 150, 'overlay') + svc(150, R - 26, 210, 'delivery-api', { teal: true })
+    + path([[360, R], [585, R], [585, G + 30]], { color: C.teal }) + label('okteto-divert=cindy', 601, 465)
+    + tealPill(20, 718, 420) + path([[50, 680], [50, R], [146, R]], { color: C.teal });
 }
 
 function multitenancyNarrow() {
-  return bluePill(30, 50, 420) + tealPill(190, 135, 420)
-    + path([[60, 74], [60, 205], [270, 205], [270, 266]], { color: C.blue }) + path([[580, 173], [580, 205], [370, 205], [370, 266]], { color: C.teal })
-    + ns(30, 230, 580, 470, 'shared')
-    + svc(190, 270, 260, 'API Gateway') + svc(60, 370, 240, 'Rent API') + svc(340, 370, 240, 'Catalog API')
-    + path([[240, 322], [240, 366]]) + path([[400, 322], [400, 366]])
-    + group(50, 490, 260, 182, 'PostgreSQL') + db(60, 520, 240, 'rentals') + db(60, 600, 240, 'rentals__cindy', true)
-    + group(330, 490, 260, 182, 'MongoDB') + db(340, 520, 240, 'catalog') + db(340, 600, 240, 'catalog__cindy', true)
-    + path([[280, 422], [280, 516]]) + path([[560, 422], [560, 516]])
-    + path([[300, 396], [320, 396], [320, 626], [304, 626]], { color: C.teal }) + label('okteto-divert=cindy', 265, 462, { anchor: 'end' })
-    + ns(30, 740, 580, 140, 'overlay') + svc(340, 784, 240, 'Catalog API', { teal: true })
-    + path([[190, 296], [40, 296], [40, 810], [336, 810]], { color: C.teal })
-    + path([[460, 784], [460, 656]], { color: C.teal });
+  return bluePill(110, 50, 420) + path([[245, 74], [245, 180]], { color: C.blue })
+    + ns(30, 130, 580, 306, 'shared')
+    + svc(60, 184, 210, 'delivery-api') + svc(60, 294, 210, 'accounts-grpc') + path([[165, 236], [165, 290]])
+    + group(305, 224, 285, 192, 'PostgreSQL') + db(325, 259, 245, 'accounts') + db(325, 329, 245, 'accounts__cindy', true)
+    + path([[270, 310], [287, 310], [287, 285], [321, 285]]) + path([[270, 330], [287, 330], [287, 355], [321, 355]], { color: C.teal })
+    + ns(30, 516, 580, 160, 'overlay') + svc(60, 570, 210, 'delivery-api', { teal: true })
+    + path([[210, 570], [210, 350]], { color: C.teal }) + label('okteto-divert=cindy', 226, 484)
+    + tealPill(110, 764, 420) + path([[245, 726], [245, 626]], { color: C.teal });
 }
 
 // ---------------------------------------------------------------------------
@@ -416,15 +365,15 @@ const SNAPSHOT_ALT = 'In the Staging Namespace, the mysql Deployment stores its 
 
 // ---------------------------------------------------------------------------
 
-const OVERVIEW_ALT = 'Requests to the API gateway of staging go to the shared services. Requests with baggage okteto-divert=cindy go through the shared rent service, and the calls to the catalog service reach Cindy\'s catalog service, which uses its own MongoDB database';
-const MISSING_ALT = 'The rent service receives the baggage header but calls the catalog service without it, so the request reaches the shared catalog service instead of Cindy\'s';
-const PROPAGATION_ALT = 'The rent service forwards the baggage header to the catalog call, and the request reaches Cindy\'s catalog service';
-const QUEUES_ALT = 'The API gateway calls the rent API and the catalog API. The rentals subsystem has the rent API, its own Kafka, the rent worker, and a PostgreSQL database used by the API and the worker. The catalog subsystem has the catalog API, its own Kafka, the catalog worker, and a MongoDB database used by the API and the worker';
-const QUEUES_OVERLAY_ALT = 'Requests with baggage okteto-divert=cindy go from the API gateway of staging to Cindy\'s rent API. Cindy\'s Overlay Namespace runs the whole rentals subsystem: the rent API, its own Kafka, the rent worker, and PostgreSQL';
-const ROUTING_ALT = 'The rent API of staging publishes to the shared broker with the baggage in the message headers. The rent worker of staging skips the messages with okteto-divert=cindy. Cindy\'s rent worker processes only the messages with okteto-divert=cindy';
-const SHARED_ALT = 'Cindy\'s catalog API runs in her Overlay Namespace and only reads the MongoDB database of the Shared Namespace';
-const CLONE_ALT = 'Cindy\'s rent service uses its own PostgreSQL database, cloned from the PostgreSQL database of the Shared Namespace with a Volume Snapshot';
-const MULTITENANCY_ALT = 'The PostgreSQL and MongoDB containers of the Shared Namespace hold a full database for each divert header. The shared rent API writes to rentals__cindy for requests with Cindy\'s divert header, and Cindy\'s catalog API writes to catalog__cindy';
+const OVERVIEW_ALT = 'Requests to /v2/messages enter through the delivery-api of staging, which calls accounts-grpc. Without a divert header, the call reaches the accounts-grpc of staging. With baggage okteto-divert=cindy, it reaches Cindy\'s accounts-grpc, which uses its own PostgreSQL database';
+const MISSING_ALT = 'delivery-api receives the baggage header but calls accounts-grpc without it, so the call reaches the shared accounts-grpc instead of Cindy\'s';
+const PROPAGATION_ALT = 'delivery-api forwards the baggage header when it calls accounts-grpc, and the call reaches Cindy\'s accounts-grpc';
+const QUEUES_ALT = 'The delivery subsystem has delivery-api, its own RabbitMQ, delivery-worker, and a PostgreSQL database used by both services. delivery-api publishes to RabbitMQ and delivery-worker consumes from it. Both call accounts-grpc, in the accounts subsystem, which has its own PostgreSQL database';
+const QUEUES_OVERLAY_ALT = 'Requests with baggage okteto-divert=cindy go to Cindy\'s delivery-api. Cindy\'s Overlay Namespace runs the whole delivery subsystem: delivery-api, its own RabbitMQ, delivery-worker, and PostgreSQL. Both services call the accounts-grpc of staging';
+const ROUTING_ALT = 'The delivery-api of staging publishes to the shared broker with the baggage in the message headers. The delivery-worker of staging skips the messages with okteto-divert=cindy. Cindy\'s delivery-worker processes only the messages with okteto-divert=cindy';
+const SHARED_ALT = 'Cindy\'s accounts-api runs in her Overlay Namespace and only reads the PostgreSQL database of the Shared Namespace';
+const CLONE_ALT = 'Cindy\'s delivery-api uses its own PostgreSQL database, cloned from the delivery database of the Shared Namespace with a Volume Snapshot, and calls the shared accounts-grpc';
+const MULTITENANCY_ALT = 'The PostgreSQL server of the accounts subsystem, in the Shared Namespace, holds the accounts database and its clone for Cindy, accounts__cindy. Cindy\'s delivery-api calls the shared accounts-grpc with her divert header, and accounts-grpc uses accounts__cindy for that request';
 
 // Draws the arrows over the boxes, so a Namespace drawn later doesn't hide them.
 const ARROW = /<g fill="none" stroke="[^"]*" stroke-width="4"[^>]*>.*?<\/g>/gs;
@@ -432,20 +381,21 @@ const lift = (draw) => () => {
   const svg = draw();
   return svg.replace(ARROW, '') + (svg.match(ARROW) ?? []).join('');
 };
-const pair = (name, alt, wide, narrow, [wh, nw, nh]) => [
-  { out: `static/img/${name}.webp`, background: 'white', height: wh, alt, svg: lift(wide) },
-  { out: `static/img/${name}-mobile.webp`, background: 'white', width: nw, height: nh, alt, svg: lift(narrow) },
+// `suffix` is the version of the docs from which an image applies, such as +1.52.
+const pair = (name, alt, wide, narrow, [wh, nw, nh], suffix = '') => [
+  { out: `static/img/${name}${suffix}.webp`, background: 'white', height: wh, alt, svg: lift(wide) },
+  { out: `static/img/${name}-mobile${suffix}.webp`, background: 'white', width: nw, height: nh, alt, svg: lift(narrow) },
 ];
 
 export default [
-  ...pair('divert-overview', OVERVIEW_ALT, () => overviewWide(), () => overviewNarrow(), [630, 600, 850]),
-  ...pair('divert-propagation-missing', MISSING_ALT, () => propagationWide(false), () => propagationNarrow(false), [600, 600, 770]),
-  ...pair('divert-propagation', PROPAGATION_ALT, () => propagationWide(true), () => propagationNarrow(true), [600, 600, 770]),
-  ...pair('divert-queues', QUEUES_ALT, () => queuesWide(false), () => queuesNarrow(false), [730, 640, 994]),
-  ...pair('divert-queues-overlay', QUEUES_OVERLAY_ALT, () => queuesWide(true), () => queuesNarrow(true), [1090, 640, 1546]),
-  ...pair('divert-queues-routing', ROUTING_ALT, () => routingWide(), () => routingNarrow(), [610, 640, 970]),
-  ...pair('divert-data-shared', SHARED_ALT, () => sharedDataWide(), () => sharedDataNarrow(), [560, 600, 730]),
-  ...pair('divert-data-clone', CLONE_ALT, () => cloneWide('PostgreSQL', true), () => cloneNarrow('PostgreSQL', true), [630, 600, 850]),
-  ...pair('volume-snapshot', SNAPSHOT_ALT, () => snapshotWide(), () => snapshotNarrow(), [400, 600, 784]),
-  ...pair('divert-data-multitenancy', MULTITENANCY_ALT, () => multitenancyWide(), () => multitenancyNarrow(), [830, 640, 910]),
+  ...pair('divert-overview', OVERVIEW_ALT, overviewWide, overviewNarrow, [575, 600, 720], '+1.52'),
+  ...pair('divert-propagation-missing', MISSING_ALT, () => propagationWide(false), () => propagationNarrow(false), [575, 600, 654], '+1.52'),
+  ...pair('divert-propagation', PROPAGATION_ALT, () => propagationWide(true), () => propagationNarrow(true), [575, 600, 654], '+1.52'),
+  ...pair('divert-queues', QUEUES_ALT, () => queuesWide(false), () => queuesNarrow(false), [685, 640, 734], '+1.52'),
+  ...pair('divert-queues-overlay', QUEUES_OVERLAY_ALT, () => queuesWide(true), () => queuesNarrow(true), [1184, 640, 1318], '+1.52'),
+  ...pair('divert-queues-routing', ROUTING_ALT, routingWide, routingNarrow, [621, 640, 870], '+1.52'),
+  ...pair('divert-data-shared', SHARED_ALT, sharedDataWide, sharedDataNarrow, [575, 600, 662], '+1.52'),
+  ...pair('divert-data-clone', CLONE_ALT, cloneWide, cloneNarrow, [630, 600, 802], '+1.52'),
+  ...pair('divert-data-multitenancy', MULTITENANCY_ALT, multitenancyWide, multitenancyNarrow, [792, 640, 828], '+1.52'),
+  ...pair('volume-snapshot', SNAPSHOT_ALT, snapshotWide, snapshotNarrow, [400, 600, 784]),
 ];
