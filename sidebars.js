@@ -259,6 +259,7 @@ module.exports = {
             'self-hosted/manage/ipv6',
             'self-hosted/manage/arm-support',
             'self-hosted/manage/air-gapped',
+            'self-hosted/manage/without-daemonset',
             'self-hosted/manage/troubleshooting',
             'self-hosted/manage/diagnostics',
             'self-hosted/manage/uninstall-okteto',
