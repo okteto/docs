@@ -99,6 +99,10 @@ divert:
 - **Policies attached to an HTTPRoute by name don't apply to the diverted requests.** Divert routes them with copies of the HTTPRoute, so a policy of your Gateway controller that targets the HTTPRoute by name, such as an authentication or a rate limit policy, isn't enforced for the requests with a divert header. Attach the policy to the Gateway, or select the HTTPRoutes by label: the copies have the labels of the HTTPRoute, except `app.kubernetes.io/instance`, `app.kubernetes.io/managed-by`, and the ones of Okteto, Helm, Argo CD and Flux. [Private endpoints](application-environments/endpoints/private-endpoints.mdx) of Okteto stay private.
 - The dedicated endpoints that developers get with `hosts` are copies in the Overlay Namespace, so the policies that select HTTPRoutes by label only apply to them if they are also deployed there. `okteto deploy` fails for an HTTPRoute with filters of type `ExtensionRef`, or with the annotation `dev.okteto.com/gateway: "false"`.
 - Any developer can divert the services and publish the HTTPRoutes of any namespace managed by Okteto. Each Overlay Namespace only gets the requests whose divert header has its own name.
+- **Publishing an HTTPRoute with `hosts` doesn't need access to its Shared Namespace**, and gives the users of the Overlay Namespace access to part of it:
+  - The copy has the header matches and the filters of the HTTPRoute, so they can read their values. Don't write credentials in them.
+  - If the HTTPRoute is a [private endpoint](application-environments/endpoints/private-endpoints.mdx), the users with access to the Overlay Namespace can open the copy, even if they don't have access to the Shared Namespace.
+  - Any HTTPRoute of the Overlay Namespace can send requests to the services that the HTTPRoute uses, on any of their ports. If they are more than 16 in total, it can send them to every service of the Shared Namespace.
 - The divert proxy reads the first bytes of every connection that a pod opens to a Service, to tell HTTP from other protocols. With a protocol where the server sends the first bytes, such as MySQL or SMTP, each new connection waits 100 milliseconds before it passes through. If that matters for a pod that doesn't call other services over HTTP or gRPC, [leave it without the divert proxy](application-environments/divert/shared-namespace.mdx#divert-proxy).
 
 #### Divert Proxy Resources
@@ -134,6 +138,8 @@ Delete the Diverts of your cluster before you disable Divert, disable Gateway AP
 ```bash
 kubectl delete diverts --all --all-namespaces
 ```
+
+If you disable Divert, or Gateway API for your application endpoints, also remove the `divert.okteto.com` annotation from the pod templates of your applications, and redeploy them. Otherwise, the running pods keep their divert proxy, which doesn't get routing rules anymore, even if you enable Divert again later.
 
 ### VirtualServices
 
