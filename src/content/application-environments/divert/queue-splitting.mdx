@@ -13,26 +13,26 @@ Queue splitting is making sure each message is consumed by the namespace it belo
 
 The recommended approach is that each subsystem owns its queues: only its own services publish to them and consume from them. Other subsystems send work to it through its gRPC or HTTP API, and the subsystem publishes to its own queue.
 
-In the Movies application, the API gateway sends work to the rentals and catalog subsystems through their APIs. Each subsystem has its own Kafka, and only its own worker consumes from it:
+In [Messages](https://github.com/okteto/messages), the sample application of the [Divert quickstart](application-environments/divert/quickstart.mdx), the delivery subsystem owns a RabbitMQ: only `delivery-api` publishes to it, and only `delivery-worker` consumes from it. Both call the accounts subsystem through its gRPC API, `accounts-grpc`:
 
 <Image
-  src={require("@site/static/img/divert-queues.webp").default}
-  mobileSrc={require("@site/static/img/divert-queues-mobile.webp").default}
-  alt="The API gateway calls the rent API and the catalog API. The rentals subsystem has the rent API, its own Kafka, the rent worker, and a PostgreSQL database used by the API and the worker. The catalog subsystem has the catalog API, its own Kafka, the catalog worker, and a MongoDB database used by the API and the worker"
+  src={require("@site/static/img/divert-queues+1.52.webp").default}
+  mobileSrc={require("@site/static/img/divert-queues-mobile+1.52.webp").default}
+  alt="The delivery subsystem has delivery-api, its own RabbitMQ, delivery-worker, and a PostgreSQL database used by both services. delivery-api publishes to RabbitMQ and delivery-worker consumes from it. Both call accounts-grpc, in the accounts subsystem, which has its own PostgreSQL database"
   borderless
 />
 
-With this pattern, Divert splits queues without changes to your producers or consumers. Cindy deploys only the rentals subsystem in her Overlay Namespace:
+With this pattern, Divert splits queues without changes to your producers or consumers. Cindy deploys only the delivery subsystem in her Overlay Namespace:
 
 <Image
-  src={require("@site/static/img/divert-queues-overlay.webp").default}
-  mobileSrc={require("@site/static/img/divert-queues-overlay-mobile.webp").default}
-  alt="Requests with baggage okteto-divert=cindy go from the API gateway of staging to Cindy's rent API. Cindy's Overlay Namespace runs the whole rentals subsystem: the rent API, its own Kafka, the rent worker, and PostgreSQL"
+  src={require("@site/static/img/divert-queues-overlay+1.52.webp").default}
+  mobileSrc={require("@site/static/img/divert-queues-overlay-mobile+1.52.webp").default}
+  alt="Requests with baggage okteto-divert=cindy go to Cindy's delivery-api. Cindy's Overlay Namespace runs the whole delivery subsystem: delivery-api, its own RabbitMQ, delivery-worker, and PostgreSQL. Both services call the accounts-grpc of staging"
   borderless
 />
 
-1. In your Overlay Namespace, deploy the whole subsystem: its API, its broker (or its own vhost), its workers, and its databases.
-2. A request with your divert header reaches your API, which publishes to your broker. Your service resolves the broker by a short name, such as `rabbitmq:5672`, so it gets the one in your Overlay Namespace.
+1. In your Overlay Namespace, deploy the whole subsystem: its API, its broker (or its own vhost), its workers, and its databases, unless they are [clones or the shared ones](application-environments/divert/data-cloning.mdx).
+2. A request with your divert header reaches your API, which publishes to your broker. Your service resolves the broker by a short name, such as `delivery-rabbitmq:5672`, so it gets the one in your Overlay Namespace.
 3. Your workers consume from your broker. Messages for the Shared Namespace never reach them, and yours never reach the shared workers.
 
 Two rules make the pattern work:
@@ -51,32 +51,33 @@ Divert resolves this for you, so queues work with Divert without changes to your
 
 ## Publishing Directly to Another Subsystem's Broker
 
-If an API in front of the other subsystem isn't possible, and your service publishes directly to its broker, your application decides which broker to use. Configure the address of the broker of each subsystem that you publish to:
+If an API in front of the other subsystem isn't possible, and your service publishes directly to its broker, your application decides which broker to use. Messages doesn't need it, but if its accounts subsystem published directly to the broker of the delivery subsystem, you would configure the address of that broker in the accounts subsystem:
 
-- When the subsystem that owns the queue is deployed in your Overlay Namespace, use the broker of your Overlay Namespace, such as `catalog-kafka:9092`.
-- When it isn't, use the broker of the Shared Namespace, with its fully qualified domain name, such as `catalog-kafka.staging.svc.cluster.local:9092`.
+- When the subsystem that owns the queue is deployed in your Overlay Namespace, use the broker of your Overlay Namespace, such as `delivery-rabbitmq:5672`.
+- When it isn't, use the broker of the Shared Namespace, with its fully qualified domain name, such as `delivery-rabbitmq.staging.svc.cluster.local:5672`.
 
 ```yaml
 environment:
-  CATALOG_BROKER: catalog-kafka.staging.svc.cluster.local:9092 # catalog isn't deployed in your Overlay Namespace
-  RENTALS_BROKER: rentals-kafka:9092                           # rentals is deployed in your Overlay Namespace
+  # The delivery subsystem isn't deployed in your Overlay Namespace.
+  # If it is, use delivery-rabbitmq:5672.
+  DELIVERY_BROKER: delivery-rabbitmq.staging.svc.cluster.local:5672
 ```
 
 ## Message-Level Routing
 
 Message-level routing is sharing the broker of the Shared Namespace, and making each consumer process only the messages of its namespace. You can deploy only the consumer you work on, without a broker, but every producer and consumer needs changes.
 
-Cindy deploys only the rent worker. Both rent workers receive every message, and each one skips the messages of the other:
+Messages doesn't use this approach. If it did, Cindy could deploy only `delivery-worker`. Both workers would receive every message, and each one would skip the messages of the other:
 
 <Image
-  src={require("@site/static/img/divert-queues-routing.webp").default}
-  mobileSrc={require("@site/static/img/divert-queues-routing-mobile.webp").default}
-  alt="The rent API of staging publishes to the shared broker with the baggage in the message headers. The rent worker of staging skips the messages with okteto-divert=cindy. Cindy's rent worker processes only the messages with okteto-divert=cindy"
+  src={require("@site/static/img/divert-queues-routing+1.52.webp").default}
+  mobileSrc={require("@site/static/img/divert-queues-routing-mobile+1.52.webp").default}
+  alt="The delivery-api of staging publishes to the shared broker with the baggage in the message headers. The delivery-worker of staging skips the messages with okteto-divert=cindy. Cindy's delivery-worker processes only the messages with okteto-divert=cindy"
   borderless
 />
 
 1. **Producers copy the divert header into the message.** A service that publishes a message while handling a request copies the `baggage` header of the request to the message headers.
-2. **Each Overlay Namespace creates its own subscription.** Give your consumer its own subscription, such as `rent-worker-cindy`, starting from the latest message, so it receives every new message.
+2. **Each Overlay Namespace creates its own subscription.** Give your consumer its own subscription, such as `delivery-worker-cindy`, starting from the latest message, so it receives every new message.
 3. **Consumers filter by the divert header.** Your consumer processes only the messages with the `okteto-divert` entry of your environment. The shared consumer processes the rest.
 4. **Consumers propagate the divert header.** A consumer forwards the `baggage` header of the message on any request or message it sends while processing it.
 

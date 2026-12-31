@@ -71,6 +71,18 @@ helm upgrade okteto okteto/okteto -f config.yaml --namespace=okteto --version <v
 
 The next upgrades work without `--force-conflicts`.
 
+## Upgrading to Okteto 1.52.x – Gateway API 1.5 Required
+
+If your application endpoints use Gateway API (`endpoints.dev.gatewayAPI.enabled`), Okteto 1.52 requires the CRDs of Gateway API 1.5 or later. With an earlier version, the Okteto API doesn't start after the upgrade. Check that your cluster has `ReferenceGrant` in its `v1` version before you upgrade:
+
+```bash
+kubectl get crd referencegrants.gateway.networking.k8s.io -o jsonpath='{.spec.versions[*].name}'
+```
+
+If the output doesn't include `v1`, upgrade the Gateway API CRDs first. Check that your Gateway controller supports the version you install.
+
+In these instances, the upgrade also enables [Divert](self-hosted/install/divert/index.mdx), which installs the divert controller. Your pods don't change until you annotate them. To not install it, set `divert.enabled` to `false`. If you set `crds.install` to `false`, apply the `diverts.okteto.com` CRD of this version yourself.
+
 ## Upgrading to Okteto 1.51.x – Okteto Autoscaler Removed
 
 Okteto 1.51 removes the Okteto Autoscaler and the Helm settings related to it. `helm upgrade` deletes their resources, and prints a warning if your values still use these settings. Remove them from your `config.yaml`:

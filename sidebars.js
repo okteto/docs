@@ -59,6 +59,7 @@ module.exports = {
           link: { type: 'doc', id: 'application-environments/divert/index' },
           items: [
             { type: 'doc', id: 'application-environments/divert/index', label: 'Overview' },
+            'application-environments/divert/quickstart',
             'application-environments/divert/shared-namespace',
             'application-environments/divert/overlay-namespace',
             'application-environments/divert/header-propagation',
