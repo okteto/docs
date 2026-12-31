@@ -28,20 +28,22 @@ In **Automatic** mode, Okteto applies the recommended requests to every new pod 
 
 A container family doesn't include the Namespace, so every Namespace that runs the same application environment shares its recommendations. A new Preview Environment starts with the requests learned from the other environments of the same repository.
 
-The Resource Manager stores only the current recommendation for each container family, in Redis (with persistence disabled). It doesn't keep any history. If Redis is cleared, the next run calculates the recommendations again.
+The Resource Manager stores only the current recommendation for each container family, and the memory requests it raised in each Namespace for [out-of-memory containers](#out-of-memory-containers), in Redis (with persistence disabled). It doesn't keep any history. If Redis is cleared, the next run calculates the recommendations again.
 
 ### Out-of-Memory Containers
 
-An average doesn't show the memory that a container needed and didn't get. When a container is killed because it ran out of memory (`OOMKilled`), or its pod is evicted because the node ran out of memory, the next run of the Resource Manager raises its memory request: to 1.5 times the request it had, and by at least 100Mi. For an evicted pod, the new request is at least the memory that the container was using. A request never exceeds the container's memory limit.
+An average doesn't show the memory that a container needed and didn't get. When a container is killed because it ran out of memory (`OOMKilled`), or its pod is evicted because the node ran out of memory, the next run of the Resource Manager raises its memory request: to 1.5 times the request it had, and by at least 100Mi. For an evicted pod, the new request is at least the memory that the container was using. A request never exceeds the container's memory limit. The Resource Manager doesn't detect the evicted pods of a StatefulSet, because Kubernetes deletes them right away.
 
 The raised request only applies to that component in that Namespace. The other Namespaces that run the same application environment keep the shared recommendation.
 
 In **Automatic** mode, the raised request reaches:
 
-- **The running pods of the component**: The Resource Manager changes their memory request in place, without recreating the pods or restarting their containers. It uses the [in-place resize](https://kubernetes.io/docs/tasks/configure-pod-container/resize-container-resources/) of Kubernetes, which is available in every Kubernetes version that Okteto supports. If the new request doesn't fit in the node, the pod keeps running with the previous one until there's room for it.
+- **The running pods of the component**: The Resource Manager changes their memory request in place, without recreating the pods or restarting their containers. It uses the [in-place resize](https://kubernetes.io/docs/tasks/configure-pod-container/resize-container-resources/) of Kubernetes, which is available in every Kubernetes version that Okteto supports. If the new request doesn't fit in the node, the pod keeps running with the previous one until there's room for it. The Resource Manager doesn't change a running pod if Kubernetes would have to change its QoS class, or a container that sets `resizePolicy` to `RestartContainer` for memory: only the new pods get the raised request.
 - **The new pods of the component**: Okteto creates them with the raised request.
 
-The Resource Manager raises a request once for each time the container runs out of memory. If the container runs out of memory again with the new request, the request grows again. After 24 hours without running out of memory, the request that new pods get goes down gradually to the recommendation: it loses about half of the difference every 24 hours with the default `schedule`.
+The Resource Manager raises a request once for each time the container runs out of memory. If the container runs out of memory again with the new request, the request grows again. The raised request lasts while the pod that ran out of memory exists, for up to 24 hours. After that, the request that new pods get goes down to the recommendation: with the default `recommendations.weight` and `schedule`, it loses half of the difference every half hour.
+
+A component with memory peaks can run out of memory again once its request goes down. To avoid it, set a higher memory request in your manifest and [keep it as a minimum](#keeping-your-requests-as-minimums).
 
 The Resource Manager skips the pods [excluded from the Resource Manager](#excluding-resources).
 
